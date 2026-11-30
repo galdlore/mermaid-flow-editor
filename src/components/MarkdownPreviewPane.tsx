@@ -14,8 +14,9 @@ import remarkGfm from 'remark-gfm';
 import { Pencil } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { renderMermaidSvg } from '../utils/mermaidRender';
+import { remarkTableCellBr } from '../utils/remarkTableCellBr';
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkTableCellBr];
 
 function isMermaidPreChild(children: ReactNode): boolean {
   if (!isValidElement<{ className?: string }>(children)) {

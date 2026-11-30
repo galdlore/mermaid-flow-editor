@@ -141,4 +141,21 @@ describe('MarkdownEditor split mode keyboard editing', () => {
 
     expect(vi.mocked(renderMermaidSvg)).toHaveBeenCalledTimes(1);
   });
+
+  it('renders <br> inside table cells safely as line breaks in split preview without executing raw HTML', () => {
+    render(
+      <ControlledSplitEditor
+        initialValue={'| H1 | H2 |\n| - | - |\n| line1<br>line2 | <script>alert(1)</script> |'}
+      />
+    );
+
+    const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+    expect(previewBody).not.toBeNull();
+    const cells = previewBody.querySelectorAll('td');
+    expect(cells.length).toBe(2);
+    expect(cells[0].querySelectorAll('br').length).toBe(1);
+    expect(cells[0].textContent).toBe('line1\nline2');
+    expect(previewBody.querySelector('script')).toBeNull();
+    expect(cells[1].textContent).toContain('<script>alert(1)</script>');
+  });
 });

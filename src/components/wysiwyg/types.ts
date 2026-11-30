@@ -55,6 +55,51 @@ export interface WysiwygEditorStrings {
 
 export type WysiwygBlockAction = 'moveUp' | 'moveDown' | 'duplicate' | 'delete';
 
+export type TableAlignment = 'left' | 'center' | 'right';
+
+export interface WysiwygTableOverlayState {
+  tablePos: number;
+  rowIndex: number;
+  colIndex: number;
+  rowCount: number;
+  colCount: number;
+  alignment: TableAlignment;
+  tableTop: number;
+  tableLeft: number;
+  tableWidth: number;
+  tableHeight: number;
+  rowTop: number;
+  rowHeight: number;
+  colLeft: number;
+  colWidth: number;
+}
+
+export interface WysiwygTableMenuState {
+  kind: 'row' | 'col';
+  tablePos: number;
+  rowIndex: number;
+  colIndex: number;
+  rowCount: number;
+  colCount: number;
+  alignment: TableAlignment;
+  anchorTop: number;
+  anchorLeft: number;
+}
+
+export type WysiwygTableMenuAction =
+  | 'insertRowBefore'
+  | 'insertRowAfter'
+  | 'duplicateRow'
+  | 'deleteRow'
+  | 'insertColBefore'
+  | 'insertColAfter'
+  | 'alignLeft'
+  | 'alignCenter'
+  | 'alignRight'
+  | 'deleteCol'
+  | 'insertParagraphAfter'
+  | 'deleteTable';
+
 export interface WysiwygLinkPopoverState {
   mode: 'preview' | 'edit';
   isNew: boolean;

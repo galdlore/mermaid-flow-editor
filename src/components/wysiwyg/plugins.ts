@@ -27,6 +27,13 @@ import {
   type ResolvedBlockInsertItem,
 } from '../../utils/wysiwygBlockActions';
 import { applyLinkRangeUpdate, extractPasteableUrl } from './linkUtils';
+import {
+  insertCellHardBreak,
+  insertParagraphAfterTableAt,
+  moveTableCellHorizontal,
+  moveTableCellVertical,
+  resolveTableContextAtSelection,
+} from './tableActions';
 import type { WysiwygEditorStrings, WysiwygMenuState } from './types';
 
 const PLUS_SVG =
@@ -458,6 +465,82 @@ export function createLinkInteractionPlugin(deps: LinkInteractionDeps) {
           );
           deps.onAfterLinkMutated();
           return true;
+        },
+      },
+    });
+  });
+}
+
+export interface TableInteractionDeps {
+  isSlashMenuOpen: () => boolean;
+  onAfterTableMutated: () => void;
+}
+
+/**
+ * 表セル内での純Excel風キーボード操作・セル内改行・脱出を提供する Milkdown プラグイン。
+ * - Tab / Shift+Tab: 左右セル移動（最右下Tabで末尾に行追加）
+ * - Enter / Shift+Enter: 上下セル移動（最終行Enterで末尾に行追加）
+ * - Ctrl+Enter / Alt+Enter: セル内改行 (<br>)
+ * - Ctrl+Shift+Enter: 表の直後に新しい段落を追加して脱出
+ */
+export function createTableInteractionPlugin(deps: TableInteractionDeps) {
+  return $prose((ctx) => {
+    return new Plugin({
+      key: new PluginKey('WYSIWYG_TABLE_INTERACTION'),
+      props: {
+        handleKeyDown: (view, event) => {
+          const tableCtx = resolveTableContextAtSelection(view.state);
+          if (event.isComposing || event.keyCode === 229) {
+            // 表内で IME 変換確定の Enter が後続の Milkdown tableKeymap (ExitTable) を誤発動させない
+            if (tableCtx && event.key === 'Enter') {
+              return true;
+            }
+            return false;
+          }
+          if (deps.isSlashMenuOpen()) {
+            return false;
+          }
+          if (!tableCtx) {
+            return false;
+          }
+
+          const isMod = event.ctrlKey || event.metaKey;
+          if (event.key === 'Enter') {
+            if (isMod && event.shiftKey && !event.altKey) {
+              event.preventDefault();
+              if (insertParagraphAfterTableAt(ctx, view, tableCtx.tablePos)) {
+                deps.onAfterTableMutated();
+              }
+              return true;
+            }
+            if ((isMod || event.altKey) && !event.shiftKey) {
+              event.preventDefault();
+              if (insertCellHardBreak(ctx, view)) {
+                deps.onAfterTableMutated();
+              }
+              return true;
+            }
+            if (!isMod && !event.altKey) {
+              event.preventDefault();
+              const dir = event.shiftKey ? -1 : 1;
+              if (moveTableCellVertical(ctx, view, dir)) {
+                deps.onAfterTableMutated();
+              }
+              return true;
+            }
+            return false;
+          }
+
+          if (event.key === 'Tab' && !isMod && !event.altKey) {
+            event.preventDefault();
+            const dir = event.shiftKey ? -1 : 1;
+            if (moveTableCellHorizontal(ctx, view, dir)) {
+              deps.onAfterTableMutated();
+            }
+            return true;
+          }
+
+          return false;
         },
       },
     });
