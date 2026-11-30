@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import '@milkdown/kit/prose/tables/style/tables.css';
@@ -13,6 +14,7 @@ import {
   Editor,
   defaultValueCtx,
   editorViewCtx,
+  remarkStringifyOptionsCtx,
   rootCtx,
   serializerCtx,
 } from '@milkdown/kit/core';
@@ -24,15 +26,14 @@ import { cursor, dropIndicatorConfig } from '@milkdown/kit/plugin/cursor';
 import { history } from '@milkdown/kit/plugin/history';
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import {
-  addColumnAfter,
-  addRowAfter,
-  deleteColumn,
-  deleteRow,
-  isInTable,
-} from '@milkdown/kit/prose/tables';
-import { replaceAll } from '@milkdown/kit/utils';
+import { isInTable } from '@milkdown/kit/prose/tables';
+import type { EditorView } from '@milkdown/kit/prose/view';
+import { $remark, replaceAll } from '@milkdown/kit/utils';
 import { useI18n } from '../i18n';
+import {
+  remarkTableCellBr,
+  tableCellBreakRemarkHandler,
+} from '../utils/remarkTableCellBr';
 import {
   BLOCK_INSERT_ITEM_DEFS,
   type BlockInsertItemId,
@@ -47,6 +48,7 @@ import {
 } from '../utils/wysiwygBlockActions';
 import WysiwygBlockMenus from './wysiwyg/WysiwygBlockMenus';
 import WysiwygLinkPopover from './wysiwyg/WysiwygLinkPopover';
+import WysiwygTableControls from './wysiwyg/WysiwygTableControls';
 import {
   createWysiwygImperativeHandle,
   handleWysiwygContainerClick,
@@ -65,8 +67,22 @@ import {
   createExitEmptyContainerOnBackspacePlugin,
   createLinkInteractionPlugin,
   createSlashKeymapPlugin,
+  createTableInteractionPlugin,
   syncSlashMenuState,
 } from './wysiwyg/plugins';
+import {
+  deleteTableAt,
+  deleteTableColumnAt,
+  deleteTableRowAt,
+  duplicateTableRowAt,
+  insertParagraphAfterTableAt,
+  insertTableColumnAt,
+  insertTableRowAt,
+  resolveTableContextAtCoords,
+  resolveTableContextAtSelection,
+  setTableColumnAlignmentAt,
+  type TableCellContext,
+} from './wysiwyg/tableActions';
 import type {
   WysiwygBlockAction,
   WysiwygEditorHandle,
@@ -74,10 +90,129 @@ import type {
   WysiwygEditorStrings,
   WysiwygLinkPopoverState,
   WysiwygMenuState,
+  WysiwygTableMenuAction,
+  WysiwygTableMenuState,
+  WysiwygTableOverlayState,
 } from './wysiwyg/types';
 
 export { createExitEmptyContainerOnBackspacePlugin } from './wysiwyg/plugins';
 export type { WysiwygEditorHandle, WysiwygEditorProps } from './wysiwyg/types';
+
+function buildTableOverlayFromDom(
+  stageEl: HTMLElement,
+  tableCtx: TableCellContext,
+  tableEl: HTMLTableElement,
+  trEl: HTMLTableRowElement,
+  cellEl: HTMLTableCellElement
+): WysiwygTableOverlayState {
+  const stageRect = stageEl.getBoundingClientRect();
+  const tableRect = tableEl.getBoundingClientRect();
+  const rowRect = trEl.getBoundingClientRect();
+  const cellRect = cellEl.getBoundingClientRect();
+
+  return {
+    tablePos: tableCtx.tablePos,
+    rowIndex: tableCtx.rowIndex,
+    colIndex: tableCtx.colIndex,
+    rowCount: tableCtx.rowCount,
+    colCount: tableCtx.colCount,
+    alignment: tableCtx.alignment,
+    tableTop: tableRect.top - stageRect.top,
+    tableLeft: tableRect.left - stageRect.left,
+    tableWidth: tableRect.width,
+    tableHeight: tableRect.height,
+    rowTop: rowRect.top - stageRect.top,
+    rowHeight: rowRect.height,
+    colLeft: cellRect.left - stageRect.left,
+    colWidth: cellRect.width,
+  };
+}
+
+function resolveTableOverlayFromCellDom(
+  view: EditorView,
+  stageEl: HTMLElement,
+  cellEl: HTMLTableCellElement
+): WysiwygTableOverlayState | null {
+  const tableEl = cellEl.closest('table');
+  const trEl = cellEl.closest('tr');
+  if (!tableEl || !trEl) {
+    return null;
+  }
+
+  const allRows = Array.from(tableEl.rows);
+  const rowIndex = allRows.indexOf(trEl);
+  const rowCells = Array.from(trEl.cells);
+  const colIndex = rowCells.indexOf(cellEl);
+  if (rowIndex < 0 || colIndex < 0) {
+    return null;
+  }
+
+  let domPos: number;
+  try {
+    domPos = view.posAtDOM(cellEl, 0);
+  } catch {
+    return null;
+  }
+
+  const $pos = view.state.doc.resolve(domPos);
+  let tablePos = -1;
+  for (let d = $pos.depth; d > 0; d -= 1) {
+    if ($pos.node(d).type.name === 'table') {
+      tablePos = $pos.before(d);
+      break;
+    }
+  }
+  if (tablePos < 0) {
+    return null;
+  }
+
+  const tableCtx = resolveTableContextAtCoords(view.state, tablePos, rowIndex, colIndex);
+  if (!tableCtx) {
+    return null;
+  }
+
+  return buildTableOverlayFromDom(stageEl, tableCtx, tableEl, trEl, cellEl);
+}
+
+function resolveTableOverlayFromSelection(
+  view: EditorView,
+  stageEl: HTMLElement
+): WysiwygTableOverlayState | null {
+  const tableCtx = resolveTableContextAtSelection(view.state);
+  if (!tableCtx) {
+    return null;
+  }
+  const cellAbsPos =
+    tableCtx.tableStart +
+    tableCtx.map.positionAt(tableCtx.rowIndex, tableCtx.colIndex, tableCtx.tableNode);
+
+  let cellEl: HTMLTableCellElement | null = null;
+  const directDom = view.nodeDOM(cellAbsPos);
+  if (
+    directDom instanceof HTMLElement &&
+    (directDom.tagName === 'TD' || directDom.tagName === 'TH')
+  ) {
+    cellEl = directDom as HTMLTableCellElement;
+  } else {
+    try {
+      const domPos = view.domAtPos(cellAbsPos + 1);
+      const baseEl =
+        domPos.node instanceof HTMLElement ? domPos.node : domPos.node.parentElement;
+      cellEl = (baseEl?.closest('td, th') as HTMLTableCellElement | null) ?? null;
+    } catch {
+      cellEl = null;
+    }
+  }
+  if (!cellEl) {
+    return null;
+  }
+  const tableEl = cellEl.closest('table');
+  const trEl = cellEl.closest('tr');
+  if (!tableEl || !trEl) {
+    return null;
+  }
+  return buildTableOverlayFromDom(stageEl, tableCtx, tableEl, trEl, cellEl);
+}
 
 const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
   function WysiwygEditor(
@@ -85,6 +220,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     ref
   ) {
     const { t } = useI18n();
+    const stageRef = useRef<HTMLDivElement>(null);
     const mountRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<Editor | null>(null);
     const readyRef = useRef(false);
@@ -97,11 +233,17 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     const [menuQuery, setMenuQuery] = useState('');
     const [menuActiveIndex, setMenuActiveIndex] = useState(0);
     const [linkPopover, setLinkPopover] = useState<WysiwygLinkPopoverState | null>(null);
+    const [tableOverlay, setTableOverlay] = useState<WysiwygTableOverlayState | null>(null);
+    const [tableMenu, setTableMenu] = useState<WysiwygTableMenuState | null>(null);
 
     const menuStateRef = useRef<WysiwygMenuState | null>(null);
     menuStateRef.current = menuState;
     const linkPopoverRef = useRef<WysiwygLinkPopoverState | null>(null);
     linkPopoverRef.current = linkPopover;
+    const tableOverlayRef = useRef<WysiwygTableOverlayState | null>(null);
+    tableOverlayRef.current = tableOverlay;
+    const tableMenuRef = useRef<WysiwygTableMenuState | null>(null);
+    tableMenuRef.current = tableMenu;
     const menuActiveIndexRef = useRef(0);
     menuActiveIndexRef.current = menuActiveIndex;
     const dismissedSlashTextRef = useRef<string | null>(null);
@@ -111,6 +253,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     const menuContainerRef = useRef<HTMLDivElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
     const linkPopoverContainerRef = useRef<HTMLDivElement>(null);
+    const tableMenuContainerRef = useRef<HTMLDivElement>(null);
 
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
@@ -193,12 +336,18 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       setLinkPopover(null);
     };
 
+    const closeTableMenu = (): void => {
+      tableMenuRef.current = null;
+      setTableMenu(null);
+    };
+
     const openLinkEditorAtSelection = (): void => {
       const editor = editorRef.current;
       if (!editor || !readyRef.current) {
         return;
       }
       closeMenu();
+      closeTableMenu();
       blockProviderRef.current?.hide();
 
       editor.action((ctx) => {
@@ -251,6 +400,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         return;
       }
       closeMenu();
+      closeTableMenu();
       blockProviderRef.current?.hide();
 
       editor.action((ctx) => {
@@ -367,6 +517,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
 
       dismissedSlashTextRef.current = null;
       closeMenu();
+      closeTableMenu();
       blockProviderRef.current?.hide();
 
       editor.action((ctx) => {
@@ -386,6 +537,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
 
       const { blockPos } = currentMenu;
       closeMenu();
+      closeTableMenu();
       blockProviderRef.current?.hide();
 
       editor.action((ctx) => {
@@ -430,6 +582,44 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
 
     const hasOpenMenu = menuState !== null;
     const hasOpenLinkPopover = linkPopover !== null;
+    const hasOpenTableMenu = tableMenu !== null;
+
+    useEffect(() => {
+      if (!hasOpenTableMenu) {
+        return;
+      }
+
+      const handlePointerDown = (event: PointerEvent): void => {
+        const target = event.target as globalThis.Node | null;
+        if (!target) {
+          return;
+        }
+        if (tableMenuContainerRef.current?.contains(target)) {
+          return;
+        }
+        if (target instanceof Element && target.closest('.wysiwyg-table-handle')) {
+          return;
+        }
+        closeTableMenu();
+      };
+
+      const handleEscapeKey = (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape') {
+          return;
+        }
+        closeTableMenu();
+        editorRef.current?.action((ctx) => {
+          ctx.get(editorViewCtx).focus();
+        });
+      };
+
+      document.addEventListener('pointerdown', handlePointerDown);
+      document.addEventListener('keydown', handleEscapeKey);
+      return () => {
+        document.removeEventListener('pointerdown', handlePointerDown);
+        document.removeEventListener('keydown', handleEscapeKey);
+      };
+    }, [hasOpenTableMenu]);
 
     useEffect(() => {
       if (!hasOpenLinkPopover) {
@@ -533,9 +723,18 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       const syncTableCursorState = (innerCtx: Ctx): void => {
         try {
           const view = innerCtx.get(editorViewCtx);
-          setIsCursorInTable(isInTable(view.state));
+          const inTable = isInTable(view.state);
+          setIsCursorInTable(inTable);
+          if (!tableMenuRef.current) {
+            setTableOverlay(
+              inTable && stageRef.current
+                ? resolveTableOverlayFromSelection(view, stageRef.current)
+                : null
+            );
+          }
         } catch {
           setIsCursorInTable(false);
+          setTableOverlay(null);
         }
       };
 
@@ -556,6 +755,20 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         setMenuActiveIndex,
         closeMenu,
         executeInsertItem: (itemId) => executeInsertItemRef.current(itemId),
+      });
+
+      const tableInteractionPlugin = createTableInteractionPlugin({
+        isSlashMenuOpen: () => menuStateRef.current?.kind === 'slash',
+        onAfterTableMutated: () => {
+          closeTableMenu();
+          flushCurrentMarkdown();
+          const editor = editorRef.current;
+          if (editor && readyRef.current) {
+            editor.action((innerCtx) => {
+              syncTableCursorState(innerCtx);
+            });
+          }
+        },
       });
 
       const handleMountMouseLeave = (): void => {
@@ -594,6 +807,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .config((ctx) => {
           ctx.set(rootCtx, mountEl);
           ctx.set(defaultValueCtx, initMarkdown);
+          ctx.update(remarkStringifyOptionsCtx, (prev) => ({
+            ...prev,
+            handlers: {
+              ...(prev?.handlers ?? {}),
+              break: tableCellBreakRemarkHandler,
+            },
+          }));
           ctx.set(dropIndicatorConfig.key, {
             width: 3,
             color: '#2563eb',
@@ -650,11 +870,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         })
         .use(commonmark)
         .use(gfm)
+        .use($remark('tableCellBr', () => remarkTableCellBr))
         .use(history)
         .use(listener)
         .use(cursor)
         .use(block)
         .use(slashKeymapPlugin)
+        .use(tableInteractionPlugin)
         .use(linkInteractionPlugin)
         .use(exitEmptyContainerPlugin)
         .use(mermaidBlockViewPlugin)
@@ -670,9 +892,20 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           editor.action((ctx) => {
             const view = ctx.get(editorViewCtx);
             suppressedDocRef.current = view.state.doc;
-            setIsCursorInTable(isInTable(view.state));
+            syncTableCursorState(ctx);
           });
         });
+
+      const handleResize = (): void => {
+        const editor = editorRef.current;
+        if (!editor || !readyRef.current || tableMenuRef.current) {
+          return;
+        }
+        editor.action((ctx) => {
+          syncTableCursorState(ctx);
+        });
+      };
+      window.addEventListener('resize', handleResize);
 
       return () => {
         disposed = true;
@@ -682,10 +915,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         blockProviderRef.current = null;
         blockPlusBtnRef.current = null;
         blockDragBtnRef.current = null;
+        window.removeEventListener('resize', handleResize);
         mountEl.removeEventListener('mouseleave', handleMountMouseLeave);
         closeMenu();
         closeLinkPopover();
+        closeTableMenu();
         setIsCursorInTable(false);
+        setTableOverlay(null);
         if (createdEditor) {
           void createdEditor.destroy();
         }
@@ -705,12 +941,19 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       lastEmittedRef.current = value;
       closeMenu();
       closeLinkPopover();
+      closeTableMenu();
       blockProviderRef.current?.hide();
       editor.action(replaceAll(value));
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx);
         suppressedDocRef.current = view.state.doc;
-        setIsCursorInTable(isInTable(view.state));
+        const inTable = isInTable(view.state);
+        setIsCursorInTable(inTable);
+        setTableOverlay(
+          inTable && stageRef.current
+            ? resolveTableOverlayFromSelection(view, stageRef.current)
+            : null
+        );
       });
     }, [value]);
 
@@ -721,7 +964,17 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       }
       fn(editor);
       editor.action((ctx) => {
-        ctx.get(editorViewCtx).focus();
+        const view = ctx.get(editorViewCtx);
+        view.focus();
+        const inTable = isInTable(view.state);
+        setIsCursorInTable(inTable);
+        if (!tableMenuRef.current) {
+          setTableOverlay(
+            inTable && stageRef.current
+              ? resolveTableOverlayFromSelection(view, stageRef.current)
+              : null
+          );
+        }
       });
       flushCurrentMarkdown();
     };
@@ -741,29 +994,298 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       []
     );
 
-    const runTableAction = (
-      tableCmd: typeof addRowAfter | typeof addColumnAfter | typeof deleteRow | typeof deleteColumn
+    const runHeaderTableAction = (
+      handler: (ctx: Ctx, view: EditorView, selCtx: TableCellContext) => void
     ): void => {
+      closeTableMenu();
       runWithFocus((editor) => {
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
-          tableCmd(view.state, view.dispatch);
+          const selCtx = resolveTableContextAtSelection(view.state);
+          if (selCtx) {
+            handler(ctx, view, selCtx);
+          }
         });
+      });
+    };
+
+    const handleOpenTableRowMenu = (
+      event: ReactMouseEvent<HTMLButtonElement>
+    ): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = tableOverlayRef.current;
+      if (!current) {
+        return;
+      }
+      if (
+        tableMenuRef.current?.kind === 'row' &&
+        tableMenuRef.current.tablePos === current.tablePos &&
+        tableMenuRef.current.rowIndex === current.rowIndex
+      ) {
+        closeTableMenu();
+        return;
+      }
+      closeMenu();
+      closeLinkPopover();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const nextMenu: WysiwygTableMenuState = {
+        kind: 'row',
+        tablePos: current.tablePos,
+        rowIndex: current.rowIndex,
+        colIndex: current.colIndex,
+        rowCount: current.rowCount,
+        colCount: current.colCount,
+        alignment: current.alignment,
+        anchorTop: rect.bottom + 4,
+        anchorLeft: rect.left,
+      };
+      tableMenuRef.current = nextMenu;
+      setTableMenu(nextMenu);
+    };
+
+    const handleOpenTableColMenu = (
+      event: ReactMouseEvent<HTMLButtonElement>
+    ): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = tableOverlayRef.current;
+      if (!current) {
+        return;
+      }
+      if (
+        tableMenuRef.current?.kind === 'col' &&
+        tableMenuRef.current.tablePos === current.tablePos &&
+        tableMenuRef.current.colIndex === current.colIndex
+      ) {
+        closeTableMenu();
+        return;
+      }
+      closeMenu();
+      closeLinkPopover();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const nextMenu: WysiwygTableMenuState = {
+        kind: 'col',
+        tablePos: current.tablePos,
+        rowIndex: current.rowIndex,
+        colIndex: current.colIndex,
+        rowCount: current.rowCount,
+        colCount: current.colCount,
+        alignment: current.alignment,
+        anchorTop: rect.bottom + 4,
+        anchorLeft: rect.left,
+      };
+      tableMenuRef.current = nextMenu;
+      setTableMenu(nextMenu);
+    };
+
+    const handleQuickAddTableRow = (): void => {
+      const current = tableOverlayRef.current;
+      if (!current) {
+        return;
+      }
+      closeTableMenu();
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          insertTableRowAt(ctx, view, current.tablePos, current.rowCount - 1, 'after', 0);
+        });
+      });
+    };
+
+    const handleQuickAddTableCol = (): void => {
+      const current = tableOverlayRef.current;
+      if (!current) {
+        return;
+      }
+      closeTableMenu();
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          insertTableColumnAt(
+            view,
+            current.tablePos,
+            current.colCount - 1,
+            'after',
+            current.rowIndex
+          );
+        });
+      });
+    };
+
+    const handleExecuteTableMenuAction = (action: WysiwygTableMenuAction): void => {
+      const currentMenu = tableMenuRef.current;
+      if (!currentMenu) {
+        return;
+      }
+      closeTableMenu();
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          switch (action) {
+            case 'insertRowBefore':
+              insertTableRowAt(
+                ctx,
+                view,
+                currentMenu.tablePos,
+                currentMenu.rowIndex,
+                'before',
+                currentMenu.colIndex
+              );
+              break;
+            case 'insertRowAfter':
+              insertTableRowAt(
+                ctx,
+                view,
+                currentMenu.tablePos,
+                currentMenu.rowIndex,
+                'after',
+                currentMenu.colIndex
+              );
+              break;
+            case 'duplicateRow':
+              duplicateTableRowAt(view, currentMenu.tablePos, currentMenu.rowIndex);
+              break;
+            case 'deleteRow':
+              deleteTableRowAt(view, currentMenu.tablePos, currentMenu.rowIndex);
+              break;
+            case 'insertColBefore':
+              insertTableColumnAt(
+                view,
+                currentMenu.tablePos,
+                currentMenu.colIndex,
+                'before',
+                currentMenu.rowIndex
+              );
+              break;
+            case 'insertColAfter':
+              insertTableColumnAt(
+                view,
+                currentMenu.tablePos,
+                currentMenu.colIndex,
+                'after',
+                currentMenu.rowIndex
+              );
+              break;
+            case 'alignLeft':
+              setTableColumnAlignmentAt(view, currentMenu.tablePos, currentMenu.colIndex, 'left');
+              break;
+            case 'alignCenter':
+              setTableColumnAlignmentAt(
+                view,
+                currentMenu.tablePos,
+                currentMenu.colIndex,
+                'center'
+              );
+              break;
+            case 'alignRight':
+              setTableColumnAlignmentAt(
+                view,
+                currentMenu.tablePos,
+                currentMenu.colIndex,
+                'right'
+              );
+              break;
+            case 'deleteCol':
+              deleteTableColumnAt(
+                view,
+                currentMenu.tablePos,
+                currentMenu.colIndex,
+                currentMenu.rowIndex
+              );
+              break;
+            case 'insertParagraphAfter':
+              insertParagraphAfterTableAt(ctx, view, currentMenu.tablePos);
+              break;
+            case 'deleteTable':
+              deleteTableAt(ctx, view, currentMenu.tablePos);
+              break;
+          }
+        });
+      });
+    };
+
+    const handleStageMouseMove = (event: ReactMouseEvent<HTMLDivElement>): void => {
+      if (
+        tableMenuRef.current ||
+        !readyRef.current ||
+        !editorRef.current ||
+        !stageRef.current
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.wysiwyg-table-controls')) {
+        return;
+      }
+      const cellEl = target?.closest('td, th') as HTMLTableCellElement | null;
+      const stageEl = stageRef.current;
+      editorRef.current.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        if (cellEl && mountRef.current?.contains(cellEl)) {
+          const nextOverlay = resolveTableOverlayFromCellDom(view, stageEl, cellEl);
+          if (nextOverlay) {
+            setTableOverlay(nextOverlay);
+            return;
+          }
+        }
+        setTableOverlay(
+          isInTable(view.state) ? resolveTableOverlayFromSelection(view, stageEl) : null
+        );
+      });
+    };
+
+    const handleStageMouseLeave = (): void => {
+      if (
+        tableMenuRef.current ||
+        !readyRef.current ||
+        !editorRef.current ||
+        !stageRef.current
+      ) {
+        return;
+      }
+      const stageEl = stageRef.current;
+      editorRef.current.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        setTableOverlay(
+          isInTable(view.state) ? resolveTableOverlayFromSelection(view, stageEl) : null
+        );
       });
     };
 
     const handleCloseAndFocusEditor = (): void => {
       closeMenu();
+      closeTableMenu();
       editorRef.current?.action((ctx) => {
         ctx.get(editorViewCtx).focus();
       });
     };
 
     const tableActions = [
-      { cmd: addRowAfter, label: t.editor.tableAddRowAfter },
-      { cmd: addColumnAfter, label: t.editor.tableAddColAfter },
-      { cmd: deleteRow, label: t.editor.tableDeleteRow },
-      { cmd: deleteColumn, label: t.editor.tableDeleteCol },
+      {
+        label: t.editor.tableAddRowAfter,
+        onRun: (ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
+          insertTableRowAt(ctx, view, selCtx.tablePos, selCtx.rowIndex, 'after', selCtx.colIndex);
+        },
+      },
+      {
+        label: t.editor.tableAddColAfter,
+        onRun: (_ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
+          insertTableColumnAt(view, selCtx.tablePos, selCtx.colIndex, 'after', selCtx.rowIndex);
+        },
+      },
+      {
+        label: t.editor.tableDeleteRow,
+        onRun: (_ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
+          deleteTableRowAt(view, selCtx.tablePos, selCtx.rowIndex);
+        },
+      },
+      {
+        label: t.editor.tableDeleteCol,
+        onRun: (_ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
+          deleteTableColumnAt(view, selCtx.tablePos, selCtx.colIndex, selCtx.rowIndex);
+        },
+      },
     ];
 
     return (
@@ -778,11 +1300,14 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
                   type="button"
                   className="wysiwyg-table-btn"
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => runTableAction(action.cmd)}
+                  onClick={() => runHeaderTableAction(action.onRun)}
                 >
                   {action.label}
                 </button>
               ))}
+              <span className="wysiwyg-table-shortcut-hint">
+                {t.editor.wysiwygTableShortcutHint}
+              </span>
             </div>
           ) : (
             <span className="wysiwyg-link-hint">{t.editor.wysiwygLinkHint}</span>
@@ -807,9 +1332,29 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
             if (linkPopoverRef.current) {
               closeLinkPopover();
             }
+            if (tableMenuRef.current) {
+              closeTableMenu();
+            }
           }}
         >
-          <div ref={mountRef} className="wysiwyg-prosemirror-root" />
+          <div
+            ref={stageRef}
+            className="wysiwyg-prosemirror-stage"
+            onMouseMove={handleStageMouseMove}
+            onMouseLeave={handleStageMouseLeave}
+          >
+            <div ref={mountRef} className="wysiwyg-prosemirror-root" />
+            <WysiwygTableControls
+              overlay={tableOverlay}
+              menu={tableMenu}
+              menuContainerRef={tableMenuContainerRef}
+              onOpenRowMenu={handleOpenTableRowMenu}
+              onOpenColMenu={handleOpenTableColMenu}
+              onQuickAddRow={handleQuickAddTableRow}
+              onQuickAddCol={handleQuickAddTableCol}
+              onExecuteAction={handleExecuteTableMenuAction}
+            />
+          </div>
         </div>
         <WysiwygLinkPopover
           popover={linkPopover}
