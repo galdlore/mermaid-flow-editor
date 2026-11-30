@@ -81,9 +81,9 @@ export async function ensureMermaidInitialized(): Promise<MermaidApi> {
     mermaidPromise = import('mermaid')
       .then((mod) => {
         const api = mod.default;
+        // Mermaid v12標準のレイアウト(ELK)と各図のデフォルト外観(neo/redux-color等)を活かすためthemeは固定しない
         api.initialize({
           startOnLoad: false,
-          theme: 'default',
           securityLevel: 'strict',
         });
         return api;

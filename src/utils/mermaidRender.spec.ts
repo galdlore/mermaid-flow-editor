@@ -83,7 +83,6 @@ describe('renderMermaidSvg dynamic loading and error handling', () => {
     expect(initializeMock).toHaveBeenCalledTimes(1);
     expect(initializeMock).toHaveBeenCalledWith({
       startOnLoad: false,
-      theme: 'default',
       securityLevel: 'strict',
     });
     expect(first.error).toBeNull();
