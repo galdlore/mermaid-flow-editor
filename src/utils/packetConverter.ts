@@ -100,7 +100,7 @@ export function generatePacketCode(data: PacketDiagramData): string {
     lines.push('---');
   }
 
-  lines.push('packet-beta');
+  lines.push('packet');
 
   const safeComments = (data.comments ?? [])
     .map((c) => sanitizeSingleLineComment(c))

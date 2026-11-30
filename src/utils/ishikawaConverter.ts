@@ -284,7 +284,7 @@ export function deleteIshikawaSubtree(
 
 export function generateIshikawaCode(rawData: IshikawaDiagramData): string {
   const data = normalizeIshikawaData(rawData);
-  const lines: string[] = ['ishikawa-beta'];
+  const lines: string[] = ['ishikawa'];
 
   for (const comment of data.comments ?? []) {
     const clean = sanitizeSingleLineComment(comment);

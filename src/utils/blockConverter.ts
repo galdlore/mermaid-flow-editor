@@ -454,7 +454,7 @@ function formatBlockEdgeLine(edge: BlockEdgeData): string {
 
 export function generateBlockCode(rawData: BlockDiagramData): string {
   const data = normalizeBlockData(rawData);
-  const lines: string[] = ['block-beta'];
+  const lines: string[] = ['block'];
 
   if (data.columns > 0) {
     lines.push(`  columns ${data.columns}`);

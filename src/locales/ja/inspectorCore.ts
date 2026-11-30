@@ -253,5 +253,11 @@ export const jaInspectorCore: InspectorCoreTranslations = {
       `${formatCharList(chars, 'ja')}の文字はレーダーチャートのラベル引用符構文と干渉するため使えません`,
     infoTextErrorChars: (chars) =>
       `${formatCharList(chars, 'ja')}の文字はinfo図のメタデータ構文と干渉するため使えません`,
+    agentflowTextErrorChars: (chars) =>
+      `${formatCharList(chars, 'ja')}の文字はagentflow図の引用符構文と干渉するため使えません`,
+    usecaseTextErrorChars: (chars) =>
+      `${formatCharList(chars, 'ja')}の文字はユースケース図の引用符構文と干渉するため使えません`,
+    usecaseStereotypeErrorChars: (chars) =>
+      `${formatCharList(chars, 'ja')}の文字はステレオタイプ記号 (<< >>) と干渉するため使えません`,
   },
 };

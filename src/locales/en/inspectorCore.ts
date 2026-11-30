@@ -253,5 +253,11 @@ export const enInspectorCore: InspectorCoreTranslations = {
       `Characters ${formatCharList(chars, 'en')} cannot be used inside radar chart labels.`,
     infoTextErrorChars: (chars) =>
       `Characters ${formatCharList(chars, 'en')} cannot be used inside info title/accessibility fields.`,
+    agentflowTextErrorChars: (chars) =>
+      `Characters ${formatCharList(chars, 'en')} cannot be used inside agentflow quoted fields.`,
+    usecaseTextErrorChars: (chars) =>
+      `Characters ${formatCharList(chars, 'en')} cannot be used inside use case quoted fields.`,
+    usecaseStereotypeErrorChars: (chars) =>
+      `Characters ${formatCharList(chars, 'en')} cannot be used inside stereotype markers (<< >>).`,
   },
 };

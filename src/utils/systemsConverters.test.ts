@@ -26,6 +26,19 @@ import {
   generateInfoCode,
   parseInfoCodeToGuiData,
 } from './infoConverter.ts';
+import {
+  AGENTFLOW_EDGE_KIND_OPTIONS,
+  AGENTFLOW_NODE_KIND_OPTIONS,
+  generateAgentFlowCode,
+  parseAgentFlowCodeToGuiData,
+  sanitizeAgentFlowId,
+} from './agentflowConverter.ts';
+import {
+  USECASE_RELATION_OPTIONS,
+  generateUseCaseCode,
+  parseUseCaseCodeToGuiData,
+  sanitizeUseCaseId,
+} from './usecaseConverter.ts';
 import { GUI_STATE_PREFIX } from './mermaidEnvelope.ts';
 
 function stripGuiState(code: string): string {
@@ -246,4 +259,98 @@ test('infoConverter emits showInfo before metadata and restores omitted showInfo
   assert.equal(withoutShow.showInfo, false);
   assert.equal(withoutShow.title, 'Minimal Info');
   assert.equal(withoutShow.accTitle, 'Meta');
+});
+
+test('agentflowConverter handles all 6 shapes, 3 edge kinds, flows, connectors, reserved IDs, and legacy agentflow-beta', () => {
+  assert.equal(sanitizeAgentFlowId('end'), 'af_end');
+  assert.equal(sanitizeAgentFlowId('123step'), 'af_123step');
+
+  const code = generateAgentFlowCode({
+    diagramType: 'agentflow',
+    title: 'Agent Test',
+    direction: 'LR',
+    flows: [{ id: 'f1', title: 'Main Flow' }],
+    connectors: [{ id: 'webhook', title: 'Webhook' }],
+    nodes: AGENTFLOW_NODE_KIND_OPTIONS.map((kind, idx) => ({
+      id: `n_${idx}`,
+      label: `Node ${kind}`,
+      kind,
+      ...(idx < 3 ? { flowId: 'f1' } : {}),
+    })),
+    edges: [
+      { id: 'e1', source: 'webhook', target: 'n_0', kind: 'sequence', label: 'Start' },
+      { id: 'e2', source: 'n_0', target: 'n_1', kind: 'failure', label: 'Retry' },
+      { id: 'e3', source: 'n_1', target: 'n_4', kind: 'reference', label: 'ShouldBeOmitted' },
+    ],
+  });
+
+  assert.match(code, /^---\ntitle: 'Agent Test'\n---\nagentflow LR/m);
+  assert.ok(!code.includes('agentflow-beta'));
+  assert.ok(!code.includes('ShouldBeOmitted'));
+  assert.match(code, /n_1 -\.-\s+n_4/);
+
+  const reparsed = parseAgentFlowCodeToGuiData(stripGuiState(code));
+  assert.equal(reparsed.title, 'Agent Test');
+  assert.equal(reparsed.direction, 'LR');
+  assert.equal(reparsed.flows.length, 1);
+  assert.equal(reparsed.connectors.length, 1);
+  assert.equal(reparsed.nodes.length, AGENTFLOW_NODE_KIND_OPTIONS.length);
+  assert.equal(reparsed.edges.length, 3);
+  assert.equal(reparsed.edges[2]?.kind, 'reference');
+  assert.equal(reparsed.edges[2]?.label, undefined);
+
+  const legacy = parseAgentFlowCodeToGuiData(`agentflow-beta LR
+  flow fMain["Intake"]
+    step1["Receive"]
+  end
+  step1 --> step2{{"Act"}}`);
+  assert.equal(legacy.direction, 'LR');
+  assert.equal(legacy.flows.length, 1);
+  assert.equal(legacy.nodes.length, 2);
+  assert.equal(AGENTFLOW_EDGE_KIND_OPTIONS.length, 3);
+});
+
+test('usecaseConverter handles actors, boundaries, all 5 relations, notes, stereotypes, and reserved IDs', () => {
+  assert.equal(sanitizeUseCaseId('actor'), 'uc_actor');
+  assert.equal(sanitizeUseCaseId('9case'), 'uc_9case');
+
+  const code = generateUseCaseCode({
+    diagramType: 'usecase',
+    title: 'Use Case Suite',
+    direction: 'TB',
+    actors: [{ id: 'user', label: 'Customer', stereotype: 'primary' }],
+    boundaries: [{ id: 'sys', label: 'Core System' }],
+    useCases: [
+      { id: 'uc1', label: 'Sign In', boundaryId: 'sys' },
+      { id: 'uc2', label: 'Check MFA', boundaryId: 'sys', stereotype: 'sec' },
+      { id: 'uc3', label: 'Audit Log' },
+    ],
+    relations: [
+      { id: 'r1', sourceId: 'user', targetId: 'uc1', type: 'association', label: 'starts' },
+      { id: 'r2', sourceId: 'user', targetId: 'uc2', type: 'directed', label: 'triggers' },
+      { id: 'r3', sourceId: 'uc1', targetId: 'uc2', type: 'include' },
+      { id: 'r4', sourceId: 'uc3', targetId: 'uc1', type: 'extend' },
+      { id: 'r5', sourceId: 'uc2', targetId: 'uc3', type: 'generalization' },
+    ],
+    notes: [{ id: 'n1', targetId: 'uc1', text: 'SSO supported' }],
+  });
+
+  assert.match(code, /usecase-beta/);
+  assert.match(code, /direction TB/);
+  assert.match(code, /actor user\("Customer"\) <<primary>>/);
+  assert.match(code, /systemBoundary sys\("Core System"\)/);
+  assert.match(code, /uc1 \.\.>:include uc2/);
+  assert.match(code, /uc3 \.\.>:extend uc1/);
+  assert.match(code, /uc2 --\|> uc3/);
+  assert.match(code, /note for uc1 "SSO supported"/);
+
+  const reparsed = parseUseCaseCodeToGuiData(stripGuiState(code));
+  assert.equal(reparsed.title, 'Use Case Suite');
+  assert.equal(reparsed.direction, 'TB');
+  assert.equal(reparsed.actors.length, 1);
+  assert.equal(reparsed.actors[0]?.stereotype, 'primary');
+  assert.equal(reparsed.boundaries.length, 1);
+  assert.equal(reparsed.useCases.length, 3);
+  assert.equal(reparsed.relations.length, USECASE_RELATION_OPTIONS.length);
+  assert.equal(reparsed.notes.length, 1);
 });

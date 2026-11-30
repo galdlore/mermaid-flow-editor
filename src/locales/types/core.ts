@@ -234,6 +234,8 @@ export interface CoreTranslationCatalog {
     subtitleSankey: string;
     subtitleRadar: string;
     subtitleInfo: string;
+    subtitleAgentFlow: string;
+    subtitleUseCase: string;
     diagramTypeLabel: string;
     diagramTypeComingSoon: string;
     diagramTypes: Record<MermaidDiagramType, string>;
@@ -503,6 +505,9 @@ export interface InspectorCoreTranslations {
     radarIdErrorChars: (chars: string[]) => string;
     radarTextErrorChars: (chars: string[]) => string;
     infoTextErrorChars: (chars: string[]) => string;
+    agentflowTextErrorChars: (chars: string[]) => string;
+    usecaseTextErrorChars: (chars: string[]) => string;
+    usecaseStereotypeErrorChars: (chars: string[]) => string;
   };
 }
 

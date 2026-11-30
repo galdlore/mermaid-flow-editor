@@ -155,6 +155,16 @@ import {
   generateInfoCode,
   parseInfoCodeToGuiData,
 } from './infoConverter.ts';
+import {
+  createDefaultAgentFlowData,
+  generateAgentFlowCode,
+  parseAgentFlowCodeToGuiData,
+} from './agentflowConverter.ts';
+import {
+  createDefaultUseCaseData,
+  generateUseCaseCode,
+  parseUseCaseCodeToGuiData,
+} from './usecaseConverter.ts';
 import { GUI_STATE_PREFIX } from './mermaidEnvelope.ts';
 
 interface ConverterCase<T> {
@@ -205,7 +215,7 @@ function runConverterCase<T>(spec: ConverterCase<T>): void {
   }
 }
 
-test('all 31 Mermaid diagram converters round-trip defaults with and without @gui-state', () => {
+test('all 33 Mermaid diagram converters round-trip defaults with and without @gui-state', () => {
   runConverterCase({
     type: 'flowchart',
     createDefault: createDefaultDiagramData,
@@ -533,6 +543,81 @@ test('all 31 Mermaid diagram converters round-trip defaults with and without @gu
       assert.equal(typeof d.showInfo, 'boolean', `${stage}: showInfo`);
     },
   });
+
+  runConverterCase({
+    type: 'agentflow',
+    createDefault: createDefaultAgentFlowData,
+    generate: generateAgentFlowCode,
+    parse: parseAgentFlowCodeToGuiData,
+    assertPopulated: (d, stage) => {
+      assert.ok(d.nodes.length >= 4, `${stage}: nodes`);
+      assert.ok(d.edges.length >= 3, `${stage}: edges`);
+    },
+  });
+
+  runConverterCase({
+    type: 'usecase',
+    createDefault: createDefaultUseCaseData,
+    generate: generateUseCaseCode,
+    parse: parseUseCaseCodeToGuiData,
+    assertPopulated: (d, stage) => {
+      assert.ok(d.actors.length >= 1, `${stage}: actors`);
+      assert.ok(d.useCases.length >= 2, `${stage}: useCases`);
+    },
+  });
+});
+
+test('graduated diagram generators omit -beta while keeping legacy -beta input parseable', () => {
+  const cases: Array<{ name: string; code: string; expectedHeader: string; legacyHeader: string }> = [
+    {
+      name: 'xychart',
+      code: generateXYChartCode(createDefaultXYChartData('en')),
+      expectedHeader: 'xychart',
+      legacyHeader: 'xychart-beta',
+    },
+    {
+      name: 'block',
+      code: generateBlockCode(createDefaultBlockData('en')),
+      expectedHeader: 'block',
+      legacyHeader: 'block-beta',
+    },
+    {
+      name: 'ishikawa',
+      code: generateIshikawaCode(createDefaultIshikawaData('en')),
+      expectedHeader: 'ishikawa',
+      legacyHeader: 'ishikawa-beta',
+    },
+    {
+      name: 'treemap',
+      code: generateTreemapCode(createDefaultTreemapData('en')),
+      expectedHeader: 'treemap',
+      legacyHeader: 'treemap-beta',
+    },
+    {
+      name: 'packet',
+      code: generatePacketCode(createDefaultPacketData('en')),
+      expectedHeader: 'packet',
+      legacyHeader: 'packet-beta',
+    },
+    {
+      name: 'sankey',
+      code: generateSankeyCode(createDefaultSankeyData('en')),
+      expectedHeader: 'sankey',
+      legacyHeader: 'sankey-beta',
+    },
+  ];
+
+  for (const c of cases) {
+    assert.ok(!c.code.includes(c.legacyHeader), `${c.name} should omit ${c.legacyHeader}`);
+    assert.ok(c.code.includes(c.expectedHeader), `${c.name} should emit ${c.expectedHeader}`);
+  }
+
+  assert.equal(parseXYChartCodeToGuiData('xychart-beta\n  x-axis [a, b]\n  bar [1, 2]').series.length, 1);
+  assert.equal(parseBlockCodeToGuiData('block-beta\n  a["A"]').items.length, 1);
+  assert.equal(parseIshikawaCodeToGuiData('ishikawa-beta\n  Root\n    Cause').nodes.length, 2);
+  assert.equal(parseTreemapCodeToGuiData('treemap-beta\n  "Leaf": 10').nodes.length, 1);
+  assert.equal(parsePacketCodeToGuiData('packet-beta\n  0-7: "Header"').blocks.length, 1);
+  assert.equal(parseSankeyCodeToGuiData('sankey-beta\n  A,B,10').links.length, 1);
 });
 
 test('detectMermaidDiagramType recognizes swimlane-beta header without @gui-state', () => {

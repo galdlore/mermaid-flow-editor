@@ -1,4 +1,7 @@
 import type {
+  AgentFlowDirection,
+  AgentFlowEdgeKind,
+  AgentFlowNodeKind,
   EventModelingDataType,
   EventModelingEntityType,
   EventModelingFrameKind,
@@ -8,6 +11,8 @@ import type {
   RequirementRelationType,
   RequirementRisk,
   RequirementVerifyMethod,
+  UseCaseDirection,
+  UseCaseRelationType,
 } from '../../types/editor';
 
 export interface SystemsDiagramInspectorTranslations {
@@ -207,5 +212,109 @@ export interface SystemsDiagramInspectorTranslations {
     previewCardHeading: string;
     previewEnabledLabel: string;
     previewDisabledLabel: string;
+  };
+  agentflow: {
+    itemSection: string;
+    edgesSection: string;
+    settingsSection: string;
+    commentsSection: string;
+    addNodeBtn: string;
+    addFlowBtn: string;
+    addConnectorBtn: string;
+    addEdgeBtn: string;
+    emptyItems: string;
+    emptyFlowGroup: string;
+    emptyEdges: string;
+    selectItemPrompt: string;
+    connectorsHeading: string;
+    standaloneNodesHeading: string;
+    nodeBadge: string;
+    flowBadge: string;
+    connectorBadge: string;
+    nodeLabelField: string;
+    nodeLabelPlaceholder: string;
+    nodeKindField: string;
+    nodeKinds: Record<AgentFlowNodeKind, string>;
+    nodeFlowField: string;
+    noFlowOption: string;
+    deleteNodeBtn: string;
+    flowTitleField: string;
+    flowTitlePlaceholder: string;
+    deleteFlowBtn: string;
+    connectorTitleField: string;
+    connectorTitlePlaceholder: string;
+    deleteConnectorBtn: string;
+    edgeSourceField: string;
+    edgeKindField: string;
+    edgeKinds: Record<AgentFlowEdgeKind, string>;
+    edgeTargetField: string;
+    edgeLabelField: string;
+    edgeLabelPlaceholder: string;
+    deleteEdgeTitle: string;
+    directionField: string;
+    directions: Record<AgentFlowDirection, string>;
+    titleField: string;
+    titlePlaceholder: string;
+    commentsField: string;
+    commentsPlaceholder: string;
+    defaultNodeLabel: (num: number) => string;
+    defaultFlowTitle: (num: number) => string;
+    defaultConnectorTitle: (num: number) => string;
+  };
+  usecase: {
+    itemSection: string;
+    relationsSection: string;
+    notesSection: string;
+    settingsSection: string;
+    commentsSection: string;
+    addUseCaseBtn: string;
+    addActorBtn: string;
+    addBoundaryBtn: string;
+    addRelationBtn: string;
+    addNoteBtn: string;
+    emptyItems: string;
+    emptyBoundary: string;
+    emptyRelations: string;
+    emptyNotes: string;
+    selectItemPrompt: string;
+    actorsHeading: string;
+    standaloneUseCasesHeading: string;
+    actorBadge: string;
+    useCaseBadge: string;
+    boundaryBadge: string;
+    actorLabelField: string;
+    actorLabelPlaceholder: string;
+    deleteActorBtn: string;
+    useCaseLabelField: string;
+    useCaseLabelPlaceholder: string;
+    useCaseBoundaryField: string;
+    noBoundaryOption: string;
+    deleteUseCaseBtn: string;
+    boundaryLabelField: string;
+    boundaryLabelPlaceholder: string;
+    deleteBoundaryBtn: string;
+    stereotypeField: string;
+    stereotypePlaceholder: string;
+    relationSourceField: string;
+    relationTypeField: string;
+    relationTypes: Record<UseCaseRelationType, string>;
+    relationTargetField: string;
+    relationLabelField: string;
+    relationLabelPlaceholder: string;
+    deleteRelationTitle: string;
+    noteTargetField: string;
+    noteTextField: string;
+    noteTextPlaceholder: string;
+    deleteNoteTitle: string;
+    directionField: string;
+    directions: Record<UseCaseDirection, string>;
+    titleField: string;
+    titlePlaceholder: string;
+    commentsField: string;
+    commentsPlaceholder: string;
+    defaultActorLabel: (num: number) => string;
+    defaultUseCaseLabel: (num: number) => string;
+    defaultBoundaryLabel: (num: number) => string;
+    defaultNoteText: string;
   };
 }

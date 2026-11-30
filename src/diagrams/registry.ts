@@ -254,6 +254,22 @@ export const DIAGRAM_REGISTRY: ReadonlyArray<DiagramRegistryEntry> = [
     getSubtitle: (t) => t.modal.subtitleInfo,
     loader: () => import('./info/index').then((mod) => mod.default),
   },
+  {
+    id: 'agentflow',
+    storeKey: 'agentflow',
+    available: true,
+    localeGroups: ['core', 'systems'],
+    getSubtitle: (t) => t.modal.subtitleAgentFlow,
+    loader: () => import('./agentflow/index').then((mod) => mod.default),
+  },
+  {
+    id: 'usecase',
+    storeKey: 'usecase',
+    available: true,
+    localeGroups: ['core', 'systems'],
+    getSubtitle: (t) => t.modal.subtitleUseCase,
+    loader: () => import('./usecase/index').then((mod) => mod.default),
+  },
 ];
 
 export const DIAGRAM_TYPE_OPTIONS: ReadonlyArray<{

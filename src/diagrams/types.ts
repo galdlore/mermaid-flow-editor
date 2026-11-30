@@ -5,6 +5,7 @@ import type {
   TranslationCatalog,
 } from '../locales/types';
 import type {
+  AgentFlowDiagramData,
   ArchitectureDiagramData,
   BlockDiagramData,
   C4DiagramData,
@@ -33,6 +34,7 @@ import type {
   TimelineDiagramData,
   TreemapDiagramData,
   TreeViewDiagramData,
+  UseCaseDiagramData,
   VennDiagramData,
   WardleyDiagramData,
   XYChartDiagramData,
@@ -69,6 +71,8 @@ export interface DiagramStateMap {
   sankey: SankeyDiagramData;
   radar: RadarDiagramData;
   info: InfoDiagramData;
+  agentflow: AgentFlowDiagramData;
+  usecase: UseCaseDiagramData;
 }
 
 export type DiagramStoreKey = keyof DiagramStateMap;

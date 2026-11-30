@@ -337,4 +337,10 @@
     padding: 14px 16px;
     overflow: visible;
   }
+
+  .mermaid-svg-container,
+  .mermaid-svg-container * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

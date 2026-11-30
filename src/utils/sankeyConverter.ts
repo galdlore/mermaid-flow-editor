@@ -103,7 +103,7 @@ export function generateSankeyCode(data: SankeyDiagramData): string {
     lines.push('---');
   }
 
-  lines.push('sankey-beta');
+  lines.push('sankey');
 
   const safeComments = (data.comments ?? [])
     .map((c) => sanitizeSingleLineComment(c))

@@ -234,6 +234,12 @@ body {
   .mermaid-preview-card {
     overflow: visible;
   }
+
+  .mermaid-svg-container,
+  .mermaid-svg-container * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 `.trim();
 

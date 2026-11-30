@@ -44,7 +44,7 @@ describe('MermaidModal', () => {
   });
 
   it(
-    'switches cleanly through all 31 diagram types and emits detectable code on Apply',
+    'switches cleanly through all 33 diagram types and emits detectable code on Apply',
     async () => {
       const onApply = vi.fn();
       const onClose = vi.fn();
@@ -60,7 +60,7 @@ describe('MermaidModal', () => {
         </I18nProvider>
       );
 
-      expect(DIAGRAM_TYPE_OPTIONS).toHaveLength(31);
+      expect(DIAGRAM_TYPE_OPTIONS).toHaveLength(33);
 
       const select = screen.getByRole('combobox', {
         name: jaCatalog.modal.diagramTypeLabel,

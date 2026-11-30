@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { MermaidDiagramType } from '../types/editor.ts';
 import { detectMermaidDiagramType } from './diagramDetect.ts';
 
-test('detectMermaidDiagramType identifies all 31 plain-text diagram headers including frontmatter and comment skipping', () => {
+test('detectMermaidDiagramType identifies all 33 plain-text diagram headers including frontmatter and comment skipping', () => {
   const plainCases: Array<{ code: string; expected: MermaidDiagramType }> = [
     { code: 'flowchart TD\n  A --> B', expected: 'flowchart' },
     { code: 'graph LR\n  A --> B', expected: 'flowchart' },
@@ -12,6 +12,7 @@ test('detectMermaidDiagramType identifies all 31 plain-text diagram headers incl
     { code: 'gantt\n  title Plan', expected: 'gantt' },
     { code: 'kanban\n  col1[Todo]', expected: 'kanban' },
     { code: 'pie\n  "A" : 10', expected: 'pie' },
+    { code: 'xychart\n  x-axis [a, b]', expected: 'xychart' },
     { code: 'xychart-beta\n  x-axis [a, b]', expected: 'xychart' },
     { code: 'architecture-beta\n  service api[API]', expected: 'architecture' },
     { code: 'mindmap\n  root((Root))', expected: 'mindmap' },
@@ -23,11 +24,13 @@ test('detectMermaidDiagramType identifies all 31 plain-text diagram headers incl
     { code: 'C4Context\n  Person(u, "User")', expected: 'c4' },
     { code: 'gitGraph\n  commit', expected: 'gitGraph' },
     { code: 'timeline\n  2026 : Launch', expected: 'timeline' },
+    { code: 'block\n  a["A"]', expected: 'block' },
     { code: 'block-beta\n  a["A"]', expected: 'block' },
     { code: 'railroad-beta\n  rule: "x"', expected: 'railroad' },
     { code: 'railroad-ebnf-beta\n  rule = "x";', expected: 'railroad' },
     { code: 'railroad-abnf-beta\n  rule = "x"', expected: 'railroad' },
     { code: 'railroad-peg-beta\n  rule <- "x"', expected: 'railroad' },
+    { code: 'ishikawa\n  Problem', expected: 'ishikawa' },
     { code: 'ishikawa-beta\n  Problem', expected: 'ishikawa' },
     { code: 'journey\n  section S\n    Task: 5: Me', expected: 'journey' },
     { code: 'treemap-beta\n  "Root"', expected: 'treemap' },
@@ -44,6 +47,9 @@ test('detectMermaidDiagramType identifies all 31 plain-text diagram headers incl
     { code: 'sankey\n  A,B,10', expected: 'sankey' },
     { code: 'radar-beta\n  axis a["A"], b["B"], c["C"]', expected: 'radar' },
     { code: 'info\n  showInfo', expected: 'info' },
+    { code: 'agentflow TB\n  a@{ shape: task, label: "Step" }', expected: 'agentflow' },
+    { code: 'agentflow-beta\n  a["Step"]', expected: 'agentflow' },
+    { code: 'usecase-beta\n  actor user("User")', expected: 'usecase' },
   ];
 
   for (const { code, expected } of plainCases) {
@@ -84,6 +90,8 @@ test('detectMermaidDiagramType identifies @gui-state envelopes and falls back cl
     { json: { diagramType: 'sankey', links: [] }, expected: 'sankey' },
     { json: { diagramType: 'radar', axes: [], curves: [] }, expected: 'radar' },
     { json: { diagramType: 'info', showInfo: true }, expected: 'info' },
+    { json: { diagramType: 'agentflow', nodes: [], edges: [] }, expected: 'agentflow' },
+    { json: { diagramType: 'usecase', actors: [], useCases: [] }, expected: 'usecase' },
     { json: { diagramType: 'swimlane', nodes: [], edges: [] }, expected: 'swimlane' },
   ];
 

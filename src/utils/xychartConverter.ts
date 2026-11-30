@@ -203,8 +203,8 @@ export function generateXYChartCode(data: XYChartDiagramData): string {
 
   lines.push(
     normalized.orientation === 'horizontal'
-      ? 'xychart-beta horizontal'
-      : 'xychart-beta'
+      ? 'xychart horizontal'
+      : 'xychart'
   );
 
   if (normalized.title) {

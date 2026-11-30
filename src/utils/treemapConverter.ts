@@ -358,7 +358,7 @@ export function deleteTreemapSubtree(
 
 export function generateTreemapCode(rawData: TreemapDiagramData): string {
   const data = normalizeTreemapData(rawData);
-  const lines: string[] = ['treemap-beta'];
+  const lines: string[] = ['treemap'];
 
   if (data.title) {
     lines.push(`title ${data.title}`);

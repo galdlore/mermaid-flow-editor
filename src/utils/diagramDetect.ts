@@ -154,6 +154,16 @@ export const DIAGRAM_MANIFESTS: ReadonlyArray<DiagramManifestEntry> = [
     headerRegex: /^info\b/i,
   },
   {
+    type: 'agentflow',
+    guiStateArrayFields: ['nodes', 'edges'],
+    headerRegex: /^agentflow(?:-beta)?(?=\s|;|$)/i,
+  },
+  {
+    type: 'usecase',
+    guiStateArrayFields: ['actors', 'useCases'],
+    headerRegex: /^usecase-beta(?:\s|$)/i,
+  },
+  {
     type: 'swimlane',
     guiStateArrayFields: ['nodes', 'edges'],
     headerRegex: /^swimlane-beta\b/i,

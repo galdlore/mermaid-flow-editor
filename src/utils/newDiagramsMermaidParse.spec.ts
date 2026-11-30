@@ -71,6 +71,21 @@ import {
   createDefaultInfoData,
   generateInfoCode,
 } from './infoConverter';
+import {
+  createDefaultXYChartData,
+  generateXYChartCode,
+} from './xychartConverter';
+import {
+  AGENTFLOW_DIRECTION_OPTIONS,
+  AGENTFLOW_NODE_KIND_OPTIONS,
+  createDefaultAgentFlowData,
+  generateAgentFlowCode,
+} from './agentflowConverter';
+import {
+  USECASE_DIRECTION_OPTIONS,
+  createDefaultUseCaseData,
+  generateUseCaseCode,
+} from './usecaseConverter';
 import { GUI_STATE_PREFIX } from './mermaidEnvelope';
 
 function stripGuiState(code: string): string {
@@ -121,7 +136,7 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     await expect(mermaid.parse(tdCode)).resolves.toBeTruthy();
   });
 
-  it('parses block-beta defaults, all 14 shapes, and all 5 edge types (labeled and unlabeled)', async () => {
+  it('parses block defaults, all 14 shapes, and all 5 edge types (labeled and unlabeled)', async () => {
     for (const lang of ['ja', 'en'] as const) {
       const data = createDefaultBlockData(lang);
       const code = generateBlockCode(data);
@@ -171,7 +186,7 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     }
   });
 
-  it('parses ishikawa-beta defaults (ja/en, with/without @gui-state)', async () => {
+  it('parses ishikawa defaults (ja/en, with/without @gui-state)', async () => {
     for (const lang of ['ja', 'en'] as const) {
       const data = createDefaultIshikawaData(lang);
       const code = generateIshikawaCode(data);
@@ -189,7 +204,7 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     }
   });
 
-  it('parses treemap-beta defaults, nested sections, leaves, and :::classDef', async () => {
+  it('parses treemap defaults, nested sections, leaves, and :::classDef', async () => {
     for (const lang of ['ja', 'en'] as const) {
       const data = createDefaultTreemapData(lang);
       const code = generateTreemapCode(data);
@@ -285,7 +300,7 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     await expect(mermaid.parse(fullReqCode)).resolves.toBeTruthy();
   });
 
-  it('parses packet-beta defaults, single-bit fields, Japanese labels, and frontmatter config', async () => {
+  it('parses packet defaults, single-bit fields, Japanese labels, and frontmatter config', async () => {
     for (const lang of ['ja', 'en'] as const) {
       const data = createDefaultPacketData(lang);
       const code = generatePacketCode(data);
@@ -348,7 +363,7 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     await expect(mermaid.parse(rfCode)).resolves.toBeTruthy();
   });
 
-  it('parses sankey-beta defaults, comma-quoted ASCII fields, comments, and frontmatter', async () => {
+  it('parses sankey defaults, comma-quoted ASCII fields, comments, and frontmatter', async () => {
     for (const lang of ['ja', 'en'] as const) {
       const data = createDefaultSankeyData(lang);
       const code = generateSankeyCode(data);
@@ -411,5 +426,88 @@ describe('Mermaid v11 real parser verification for 5 new diagram types', () => {
     });
     await expect(mermaid.parse(noShowCode)).resolves.toBeTruthy();
     await expect(mermaid.parse(stripGuiState(noShowCode))).resolves.toBeTruthy();
+  });
+
+  it('parses xychart (beta-less) defaults across vertical and horizontal orientations', async () => {
+    for (const lang of ['ja', 'en'] as const) {
+      const data = createDefaultXYChartData(lang);
+      const code = generateXYChartCode(data);
+      expect(code).not.toContain('xychart-beta');
+      await expect(mermaid.parse(code)).resolves.toBeTruthy();
+      await expect(mermaid.parse(stripGuiState(code))).resolves.toBeTruthy();
+    }
+
+    const horizCode = generateXYChartCode({
+      ...createDefaultXYChartData('en'),
+      orientation: 'horizontal',
+    });
+    expect(horizCode).toContain('xychart horizontal');
+    await expect(mermaid.parse(horizCode)).resolves.toBeTruthy();
+  });
+
+  it('parses agentflow defaults, all 6 shapes, all 3 edge kinds, flows, connectors, and directions', async () => {
+    for (const lang of ['ja', 'en'] as const) {
+      const data = createDefaultAgentFlowData(lang);
+      const code = generateAgentFlowCode(data);
+      await expect(mermaid.parse(code)).resolves.toBeTruthy();
+      await expect(mermaid.parse(stripGuiState(code))).resolves.toBeTruthy();
+    }
+
+    const allShapesData = {
+      diagramType: 'agentflow' as const,
+      title: 'AgentFlow Matrix',
+      direction: AGENTFLOW_DIRECTION_OPTIONS[3],
+      flows: [{ id: 'f_main', title: 'Main Flow' }],
+      connectors: [{ id: 'ext_hook', title: 'Webhook' }],
+      nodes: AGENTFLOW_NODE_KIND_OPTIONS.map((kind, idx) => ({
+        id: `n_${idx}`,
+        label: `Node ${kind}`,
+        kind,
+        ...(idx < 3 ? { flowId: 'f_main' } : {}),
+      })),
+      edges: [
+        { id: 'e1', source: 'ext_hook', target: 'n_0', kind: 'sequence' as const, label: 'Start' },
+        { id: 'e2', source: 'n_0', target: 'n_1', kind: 'failure' as const, label: 'Error' },
+        { id: 'e3', source: 'n_1', target: 'n_4', kind: 'reference' as const },
+      ],
+    };
+    const matrixCode = generateAgentFlowCode(allShapesData);
+    await expect(mermaid.parse(matrixCode)).resolves.toBeTruthy();
+    await expect(mermaid.parse(stripGuiState(matrixCode))).resolves.toBeTruthy();
+  });
+
+  it('parses usecase-beta defaults, boundaries, all 5 relations, notes, stereotypes, and directions', async () => {
+    for (const lang of ['ja', 'en'] as const) {
+      const data = createDefaultUseCaseData(lang);
+      const code = generateUseCaseCode(data);
+      await expect(mermaid.parse(code)).resolves.toBeTruthy();
+      await expect(mermaid.parse(stripGuiState(code))).resolves.toBeTruthy();
+    }
+
+    const fullUseCaseCode = generateUseCaseCode({
+      diagramType: 'usecase',
+      title: 'Use Case Matrix',
+      direction: USECASE_DIRECTION_OPTIONS[1],
+      actors: [
+        { id: 'buyer', label: 'Buyer', stereotype: 'human' },
+        { id: 'vipBuyer', label: 'VIP Buyer' },
+      ],
+      boundaries: [{ id: 'checkoutApp', label: 'Checkout App' }],
+      useCases: [
+        { id: 'ucPay', label: 'Pay Order', boundaryId: 'checkoutApp' },
+        { id: 'ucAuth', label: 'Verify Card', boundaryId: 'checkoutApp', stereotype: 'pci' },
+        { id: 'ucCoupon', label: 'Apply Coupon' },
+      ],
+      relations: [
+        { id: 'r1', sourceId: 'buyer', targetId: 'ucPay', type: 'association', label: 'initiates' },
+        { id: 'r2', sourceId: 'vipBuyer', targetId: 'ucCoupon', type: 'directed', label: 'redeems' },
+        { id: 'r3', sourceId: 'ucPay', targetId: 'ucAuth', type: 'include' },
+        { id: 'r4', sourceId: 'ucCoupon', targetId: 'ucPay', type: 'extend' },
+        { id: 'r5', sourceId: 'vipBuyer', targetId: 'buyer', type: 'generalization' },
+      ],
+      notes: [{ id: 'n1', targetId: 'ucPay', text: 'Supports 3DS' }],
+    });
+    await expect(mermaid.parse(fullUseCaseCode)).resolves.toBeTruthy();
+    await expect(mermaid.parse(stripGuiState(fullUseCaseCode))).resolves.toBeTruthy();
   });
 });

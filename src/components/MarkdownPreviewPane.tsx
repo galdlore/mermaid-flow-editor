@@ -17,6 +17,7 @@ import { renderMermaidSvg } from '../utils/mermaidRender';
 import { remarkTableCellBr } from '../utils/remarkTableCellBr';
 
 const REMARK_PLUGINS = [remarkGfm, remarkTableCellBr];
+let previewMermaidRenderSeq = 0;
 
 function isMermaidPreChild(children: ReactNode): boolean {
   if (!isValidElement<{ className?: string }>(children)) {
@@ -77,7 +78,8 @@ const MermaidPreviewBlock = memo(function MermaidPreviewBlock({
       };
     }
 
-    const renderId = `mermaid_svg_${reactId.replace(/[^a-zA-Z0-9_]/g, '_')}_${Date.now()}`;
+    previewMermaidRenderSeq += 1;
+    const renderId = `mermaid_svg_${reactId.replace(/[^a-zA-Z0-9_]/g, '_')}_${Date.now()}_${previewMermaidRenderSeq}`;
     const delayMs = hasRenderedOnceRef.current ? 200 : 0;
     markStart();
 

@@ -52,6 +52,9 @@ export const FORBIDDEN_SANKEY_LABEL_CHARS_REGEX = /[^\x20-\x7E]|["]/g;
 export const FORBIDDEN_RADAR_ID_CHARS_REGEX = /[^a-zA-Z0-9_-]/g;
 export const FORBIDDEN_RADAR_TEXT_CHARS_REGEX = /["\\\r\n]/g;
 export const FORBIDDEN_INFO_TEXT_CHARS_REGEX = /[\r\n{}%]/g;
+export const FORBIDDEN_AGENTFLOW_TEXT_CHARS_REGEX = /["\\\r\n]/g;
+export const FORBIDDEN_USECASE_TEXT_CHARS_REGEX = /["\\\r\n]/g;
+export const FORBIDDEN_USECASE_STEREOTYPE_CHARS_REGEX = /[<>\\\r\n]/g;
 export const FORBIDDEN_URL_CHARS_REGEX = /["\s]/g;
 export const FORBIDDEN_CLASS_NAME_CHARS_REGEX = /[^a-zA-Z0-9_-]/g;
 

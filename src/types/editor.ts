@@ -29,7 +29,9 @@ export type MermaidDiagramType =
   | 'eventmodeling'
   | 'sankey'
   | 'radar'
-  | 'info';
+  | 'info'
+  | 'agentflow'
+  | 'usecase';
 
 export type * from '../diagrams/flowchart/types.ts';
 export type * from '../diagrams/treeView/types.ts';
@@ -61,6 +63,8 @@ export type * from '../diagrams/eventmodeling/types.ts';
 export type * from '../diagrams/sankey/types.ts';
 export type * from '../diagrams/radar/types.ts';
 export type * from '../diagrams/info/types.ts';
+export type * from '../diagrams/agentflow/types.ts';
+export type * from '../diagrams/usecase/types.ts';
 
 export interface FileOpenResult {
   canceled: boolean;
