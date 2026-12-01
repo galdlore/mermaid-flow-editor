@@ -1,4 +1,11 @@
-import { memo, useEffect, useRef, useState, type MouseEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent,
+} from 'react';
 import {
   Bold,
   CheckSquare,
@@ -19,21 +26,51 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
   HelpCircle,
+  Image,
   Italic,
-  Languages,
   Link,
   List,
   ListOrdered,
+  ListTree,
+  Minus,
   PenLine,
   Printer,
   Quote,
   Save,
+  Search,
   Settings,
+  Sparkles,
+  SquareCode,
   Strikethrough,
+  Superscript,
   Table,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import {
+  CODE_LANGUAGE_OPTIONS,
+  normalizeCodeLanguage,
+  type HeadingLevel,
+} from '../utils/codeLanguages';
+import {
+  getNextFootnoteLabel,
+  MAX_LOCAL_IMAGE_BYTES,
+  validateImageSrc,
+} from '../utils/markdownFootnotes';
+import type { ExtendedMarkdownInsertKind } from '../utils/markdownOutline';
+
+type ToolbarPopoverKind =
+  | 'file'
+  | 'heading'
+  | 'image'
+  | 'codeBlock'
+  | 'footnote'
+  | 'extended'
+  | 'table'
+  | null;
 
 export interface ToolbarProps {
   fileName: string;
@@ -42,6 +79,8 @@ export interface ToolbarProps {
   switcherOpen: boolean;
   editorMode: 'wysiwyg' | 'split';
   isEmbedMode?: boolean;
+  currentMarkdown?: string;
+  externalPopoverRequest?: { kind: 'image' | 'footnote'; seq: number } | null;
   onToggleEditorMode: () => void;
   onOpenTabSwitcher: () => void;
   onNewFile: () => void;
@@ -54,19 +93,28 @@ export interface ToolbarProps {
   onExportHtml: () => void;
   onExportPdf: () => void;
   onPrint: () => void;
+  outlineOpen?: boolean;
+  onToggleOutline?: () => void;
+  findReplaceOpen?: boolean;
+  onToggleFindReplace?: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
-  onHeading: (level: 1 | 2 | 3) => void;
+  onHeading: (level: HeadingLevel) => void;
   onBold: () => void;
   onItalic: () => void;
   onStrike: () => void;
+  onInlineCode: () => void;
   onLink: () => void;
+  onInsertImage: (src: string, alt: string) => void;
   onInsertCloudLink?: () => void;
   onBulletList: () => void;
   onOrderedList: () => void;
   onTaskList: () => void;
   onQuote: () => void;
-  onCodeBlock: () => void;
+  onCodeBlock: (language?: string) => void;
+  onInsertFootnote: (label: string, noteText: string) => void;
+  onHorizontalRule: () => void;
+  onInsertExtended?: (kind: ExtendedMarkdownInsertKind) => void;
   onInsertTable: (rows: number, cols: number) => void;
   onOpenNewMermaid: () => void;
 }
@@ -78,6 +126,8 @@ const Toolbar = memo(function Toolbar({
   switcherOpen,
   editorMode,
   isEmbedMode = false,
+  currentMarkdown = '',
+  externalPopoverRequest = null,
   onToggleEditorMode,
   onOpenTabSwitcher,
   onNewFile,
@@ -90,60 +140,97 @@ const Toolbar = memo(function Toolbar({
   onExportHtml,
   onExportPdf,
   onPrint,
+  outlineOpen = false,
+  onToggleOutline,
+  findReplaceOpen = false,
+  onToggleFindReplace,
   onOpenSettings,
   onOpenHelp,
   onHeading,
   onBold,
   onItalic,
   onStrike,
+  onInlineCode,
   onLink,
+  onInsertImage,
   onInsertCloudLink,
   onBulletList,
   onOrderedList,
   onTaskList,
   onQuote,
   onCodeBlock,
+  onInsertFootnote,
+  onHorizontalRule,
+  onInsertExtended,
   onInsertTable,
   onOpenNewMermaid,
 }: ToolbarProps) {
-  const { toggleLang, t } = useI18n();
-  const [fileMenuOpen, setFileMenuOpen] = useState(false);
-  const [tablePopoverOpen, setTablePopoverOpen] = useState(false);
+  const { t } = useI18n();
+  const [activePopover, setActivePopover] = useState<ToolbarPopoverKind>(null);
   const [tableRows, setTableRows] = useState(2);
   const [tableCols, setTableCols] = useState(2);
 
+  const [imageSrc, setImageSrc] = useState('');
+  const [imageAlt, setImageAlt] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  const [codeLangPreset, setCodeLangPreset] = useState('typescript');
+  const [codeLangCustom, setCodeLangCustom] = useState('');
+
+  const [footnoteLabel, setFootnoteLabel] = useState('1');
+  const [footnoteText, setFootnoteText] = useState('');
+
   const fileMenuAnchorRef = useRef<HTMLDivElement>(null);
+  const headingMenuAnchorRef = useRef<HTMLDivElement>(null);
+  const imagePopoverAnchorRef = useRef<HTMLDivElement>(null);
+  const codeBlockPopoverAnchorRef = useRef<HTMLDivElement>(null);
+  const footnotePopoverAnchorRef = useRef<HTMLDivElement>(null);
+  const extendedPopoverAnchorRef = useRef<HTMLDivElement>(null);
   const tablePopoverAnchorRef = useRef<HTMLDivElement>(null);
+  const imageFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!fileMenuOpen && !tablePopoverOpen) {
+    if (!externalPopoverRequest) {
+      return;
+    }
+    if (externalPopoverRequest.kind === 'image') {
+      setImageError(null);
+      setActivePopover('image');
+      return;
+    }
+    if (externalPopoverRequest.kind === 'footnote') {
+      setFootnoteLabel(getNextFootnoteLabel(currentMarkdown));
+      setFootnoteText('');
+      setActivePopover('footnote');
+    }
+  }, [externalPopoverRequest, currentMarkdown]);
+
+  useEffect(() => {
+    if (!activePopover) {
       return;
     }
 
+    const anchorMap: Record<Exclude<ToolbarPopoverKind, null>, React.RefObject<HTMLDivElement>> = {
+      file: fileMenuAnchorRef,
+      heading: headingMenuAnchorRef,
+      image: imagePopoverAnchorRef,
+      codeBlock: codeBlockPopoverAnchorRef,
+      footnote: footnotePopoverAnchorRef,
+      extended: extendedPopoverAnchorRef,
+      table: tablePopoverAnchorRef,
+    };
+
     const handlePointerDown = (event: globalThis.MouseEvent): void => {
       const target = event.target as Node | null;
-      if (
-        fileMenuOpen &&
-        fileMenuAnchorRef.current &&
-        target &&
-        !fileMenuAnchorRef.current.contains(target)
-      ) {
-        setFileMenuOpen(false);
-      }
-      if (
-        tablePopoverOpen &&
-        tablePopoverAnchorRef.current &&
-        target &&
-        !tablePopoverAnchorRef.current.contains(target)
-      ) {
-        setTablePopoverOpen(false);
+      const anchor = anchorMap[activePopover]?.current;
+      if (anchor && target && !anchor.contains(target)) {
+        setActivePopover(null);
       }
     };
 
     const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        setFileMenuOpen(false);
-        setTablePopoverOpen(false);
+        setActivePopover(null);
       }
     };
 
@@ -153,20 +240,102 @@ const Toolbar = memo(function Toolbar({
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [fileMenuOpen, tablePopoverOpen]);
+  }, [activePopover]);
 
   const keepEditorFocus = (event: MouseEvent<HTMLButtonElement>): void => {
     event.preventDefault();
   };
 
+  const togglePopover = (kind: Exclude<ToolbarPopoverKind, null>): void => {
+    if (kind === 'image') {
+      setImageError(null);
+    }
+    if (kind === 'footnote') {
+      setFootnoteLabel(getNextFootnoteLabel(currentMarkdown));
+      setFootnoteText('');
+    }
+    setActivePopover((prev) => (prev === kind ? null : kind));
+  };
+
   const handleInsertTable = (): void => {
     onInsertTable(tableRows, tableCols);
-    setTablePopoverOpen(false);
+    setActivePopover(null);
+  };
+
+  const handleImageFileSelected = (event: ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    if (file.size > MAX_LOCAL_IMAGE_BYTES) {
+      setImageError(t.toolbar.imageFileTooLargeError);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const check = validateImageSrc(dataUrl);
+      if (!check.ok) {
+        setImageError(t.toolbar.imageSrcUnsafeError);
+        return;
+      }
+      setImageError(null);
+      setImageSrc(check.src);
+      if (!imageAlt.trim()) {
+        setImageAlt(file.name.replace(/\.[^.]+$/, ''));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitImage = (): void => {
+    const check = validateImageSrc(imageSrc);
+    if (!check.ok) {
+      setImageError(
+        check.reason === 'empty'
+          ? t.toolbar.imageSrcEmptyError
+          : t.toolbar.imageSrcUnsafeError
+      );
+      return;
+    }
+    onInsertImage(check.src, imageAlt);
+    setImageSrc('');
+    setImageAlt('');
+    setImageError(null);
+    setActivePopover(null);
+  };
+
+  const handleSubmitCodeBlock = (): void => {
+    const custom = normalizeCodeLanguage(codeLangCustom);
+    const chosen = custom || codeLangPreset;
+    onCodeBlock(chosen);
+    setCodeLangCustom('');
+    setActivePopover(null);
+  };
+
+  const handleSubmitFootnote = (): void => {
+    onInsertFootnote(footnoteLabel, footnoteText || t.toolbar.footnoteDefaultText);
+    setFootnoteText('');
+    setActivePopover(null);
   };
 
   const runFileAction = (action: () => void): void => {
-    setFileMenuOpen(false);
+    setActivePopover(null);
     action();
+  };
+
+  const fileMenuOpen = activePopover === 'file';
+  const headingMenuOpen = activePopover === 'heading';
+  const imagePopoverOpen = activePopover === 'image';
+  const codeBlockPopoverOpen = activePopover === 'codeBlock';
+  const footnotePopoverOpen = activePopover === 'footnote';
+  const extendedMenuOpen = activePopover === 'extended';
+  const tablePopoverOpen = activePopover === 'table';
+
+  const triggerExtendedInsert = (kind: ExtendedMarkdownInsertKind): void => {
+    setActivePopover(null);
+    onInsertExtended?.(kind);
   };
 
   return (
@@ -177,10 +346,7 @@ const Toolbar = memo(function Toolbar({
           className={`toolbar-btn toolbar-file-menu-btn ${fileMenuOpen ? 'is-open' : ''}`}
           aria-haspopup="menu"
           aria-expanded={fileMenuOpen}
-          onClick={() => {
-            setTablePopoverOpen(false);
-            setFileMenuOpen((prev) => !prev);
-          }}
+          onClick={() => togglePopover('file')}
           title={t.toolbar.fileMenuTitle}
         >
           <FileText size={16} />
@@ -312,7 +478,7 @@ const Toolbar = memo(function Toolbar({
 
       <div className="toolbar-divider" />
 
-      <div className="toolbar-group">
+      <div className="toolbar-group toolbar-popover-anchor" ref={headingMenuAnchorRef}>
         <button
           type="button"
           className="toolbar-btn toolbar-btn-icon"
@@ -340,6 +506,63 @@ const Toolbar = memo(function Toolbar({
         >
           <Heading3 size={16} />
         </button>
+        <button
+          type="button"
+          className={`toolbar-btn toolbar-btn-icon ${headingMenuOpen ? 'is-open' : ''}`}
+          aria-haspopup="menu"
+          aria-expanded={headingMenuOpen}
+          onMouseDown={keepEditorFocus}
+          onClick={() => togglePopover('heading')}
+          title={t.toolbar.moreHeadingsTitle}
+          aria-label={t.toolbar.moreHeadingsTitle}
+        >
+          <Heading4 size={16} />
+          <ChevronDown size={11} />
+        </button>
+
+        {headingMenuOpen && (
+          <div className="heading-menu-popover" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              className="file-menu-item"
+              onMouseDown={keepEditorFocus}
+              onClick={() => {
+                setActivePopover(null);
+                onHeading(4);
+              }}
+            >
+              <Heading4 size={15} />
+              <span className="file-menu-item-label">{t.toolbar.h4Title}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="file-menu-item"
+              onMouseDown={keepEditorFocus}
+              onClick={() => {
+                setActivePopover(null);
+                onHeading(5);
+              }}
+            >
+              <Heading5 size={15} />
+              <span className="file-menu-item-label">{t.toolbar.h5Title}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="file-menu-item"
+              onMouseDown={keepEditorFocus}
+              onClick={() => {
+                setActivePopover(null);
+                onHeading(6);
+              }}
+            >
+              <Heading6 size={15} />
+              <span className="file-menu-item-label">{t.toolbar.h6Title}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="toolbar-divider" />
@@ -376,6 +599,16 @@ const Toolbar = memo(function Toolbar({
           type="button"
           className="toolbar-btn toolbar-btn-icon"
           onMouseDown={keepEditorFocus}
+          onClick={onInlineCode}
+          title={t.toolbar.inlineCodeTitle}
+          aria-label={t.toolbar.inlineCodeTitle}
+        >
+          <Code size={16} />
+        </button>
+        <button
+          type="button"
+          className="toolbar-btn toolbar-btn-icon"
+          onMouseDown={keepEditorFocus}
           onClick={onLink}
           title={t.toolbar.linkTitle}
         >
@@ -393,6 +626,83 @@ const Toolbar = memo(function Toolbar({
             <FileSymlink size={16} />
           </button>
         )}
+
+        <div className="toolbar-popover-anchor" ref={imagePopoverAnchorRef}>
+          <button
+            type="button"
+            className={`toolbar-btn toolbar-btn-icon ${imagePopoverOpen ? 'is-open' : ''}`}
+            onMouseDown={keepEditorFocus}
+            onClick={() => togglePopover('image')}
+            title={t.toolbar.imageButtonTitle}
+            aria-label={t.toolbar.imageButtonTitle}
+            aria-expanded={imagePopoverOpen}
+          >
+            <Image size={16} />
+          </button>
+          {imagePopoverOpen && (
+            <div className="table-popover toolbar-mini-popover">
+              <div className="table-popover-title">{t.toolbar.imagePopoverTitle}</div>
+              <label className="toolbar-popover-stack">
+                <span>{t.toolbar.imageSrcLabel}</span>
+                <input
+                  type="text"
+                  value={imageSrc}
+                  onChange={(event) => {
+                    setImageSrc(event.target.value);
+                    setImageError(null);
+                  }}
+                  placeholder={t.toolbar.imageSrcPlaceholder}
+                />
+              </label>
+              <label className="toolbar-popover-stack">
+                <span>{t.toolbar.imageAltLabel}</span>
+                <input
+                  type="text"
+                  value={imageAlt}
+                  onChange={(event) => setImageAlt(event.target.value)}
+                  placeholder={t.toolbar.imageAltPlaceholder}
+                />
+              </label>
+              <div>
+                <input
+                  ref={imageFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  hidden
+                  onChange={handleImageFileSelected}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary toolbar-file-pick-btn"
+                  onClick={() => imageFileInputRef.current?.click()}
+                >
+                  {t.toolbar.imageFileBtn}
+                </button>
+              </div>
+              {imageError && (
+                <div className="toolbar-popover-error" role="alert">
+                  {imageError}
+                </div>
+              )}
+              <div className="table-popover-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setActivePopover(null)}
+                >
+                  {t.toolbar.tableClose}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleSubmitImage}
+                >
+                  {t.toolbar.imageInsertBtn}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="toolbar-divider" />
@@ -434,15 +744,265 @@ const Toolbar = memo(function Toolbar({
         >
           <Quote size={16} />
         </button>
+
+        <div className="toolbar-popover-anchor" ref={codeBlockPopoverAnchorRef}>
+          <button
+            type="button"
+            className={`toolbar-btn toolbar-btn-icon ${codeBlockPopoverOpen ? 'is-open' : ''}`}
+            onMouseDown={keepEditorFocus}
+            onClick={() => togglePopover('codeBlock')}
+            title={t.toolbar.codeBlockTitle}
+            aria-label={t.toolbar.codeBlockTitle}
+            aria-expanded={codeBlockPopoverOpen}
+          >
+            <SquareCode size={16} />
+          </button>
+          {codeBlockPopoverOpen && (
+            <div className="table-popover toolbar-mini-popover">
+              <div className="table-popover-title">{t.toolbar.codeBlockPopoverTitle}</div>
+              <label className="toolbar-popover-stack">
+                <span>{t.toolbar.codeBlockLangLabel}</span>
+                <select
+                  value={codeLangPreset}
+                  onChange={(event) => setCodeLangPreset(event.target.value)}
+                >
+                  {CODE_LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value || '__plain'} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <input
+                type="text"
+                value={codeLangCustom}
+                onChange={(event) => setCodeLangCustom(event.target.value)}
+                placeholder={t.toolbar.codeBlockCustomLangPlaceholder}
+              />
+              <div className="table-popover-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setActivePopover(null)}
+                >
+                  {t.toolbar.tableClose}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleSubmitCodeBlock}
+                >
+                  {t.toolbar.codeBlockInsertBtn}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="toolbar-popover-anchor" ref={footnotePopoverAnchorRef}>
+          <button
+            type="button"
+            className={`toolbar-btn toolbar-btn-icon ${footnotePopoverOpen ? 'is-open' : ''}`}
+            onMouseDown={keepEditorFocus}
+            onClick={() => togglePopover('footnote')}
+            title={t.toolbar.footnoteButtonTitle}
+            aria-label={t.toolbar.footnoteButtonTitle}
+            aria-expanded={footnotePopoverOpen}
+          >
+            <Superscript size={16} />
+          </button>
+          {footnotePopoverOpen && (
+            <div className="table-popover toolbar-mini-popover">
+              <div className="table-popover-title">{t.toolbar.footnotePopoverTitle}</div>
+              <label className="toolbar-popover-stack">
+                <span>{t.toolbar.footnoteLabelField}</span>
+                <input
+                  type="text"
+                  value={footnoteLabel}
+                  onChange={(event) => setFootnoteLabel(event.target.value)}
+                  placeholder={t.toolbar.footnoteLabelPlaceholder}
+                />
+              </label>
+              <label className="toolbar-popover-stack">
+                <span>{t.toolbar.footnoteTextField}</span>
+                <input
+                  type="text"
+                  value={footnoteText}
+                  onChange={(event) => setFootnoteText(event.target.value)}
+                  placeholder={t.toolbar.footnoteTextPlaceholder}
+                />
+              </label>
+              <div className="table-popover-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setActivePopover(null)}
+                >
+                  {t.toolbar.tableClose}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleSubmitFootnote}
+                >
+                  {t.toolbar.footnoteInsertBtn}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           className="toolbar-btn toolbar-btn-icon"
           onMouseDown={keepEditorFocus}
-          onClick={onCodeBlock}
-          title={t.toolbar.codeBlockTitle}
+          onClick={onHorizontalRule}
+          title={t.toolbar.horizontalRuleTitle}
+          aria-label={t.toolbar.horizontalRuleTitle}
         >
-          <Code size={16} />
+          <Minus size={16} />
         </button>
+
+        <div className="toolbar-popover-anchor" ref={extendedPopoverAnchorRef}>
+          <button
+            type="button"
+            className={`toolbar-btn toolbar-btn-icon ${extendedMenuOpen ? 'is-open' : ''}`}
+            aria-haspopup="menu"
+            aria-expanded={extendedMenuOpen}
+            onMouseDown={keepEditorFocus}
+            onClick={() => togglePopover('extended')}
+            title={t.toolbar.extendedMenuTitle}
+            aria-label={t.toolbar.extendedMenuTitle}
+          >
+            <Sparkles size={15} />
+            <ChevronDown size={11} />
+          </button>
+          {extendedMenuOpen && (
+            <div className="file-menu-popover extended-menu-popover" role="menu">
+              <div className="file-menu-section-label">{t.toolbar.extSectionMathToc}</div>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('inlineMath')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extInlineMath}</span>
+                <span className="file-menu-shortcut">$x$</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('blockMath')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extBlockMath}</span>
+                <span className="file-menu-shortcut">$$</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('toc')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extToc}</span>
+                <span className="file-menu-shortcut">[TOC]</span>
+              </button>
+
+              <div className="file-menu-divider" />
+              <div className="file-menu-section-label">{t.toolbar.extSectionCallout}</div>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('alertNote')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extAlertNote}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('alertTip')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extAlertTip}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('alertImportant')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extAlertImportant}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('alertWarning')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extAlertWarning}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('alertCaution')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extAlertCaution}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('details')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extDetails}</span>
+              </button>
+
+              <div className="file-menu-divider" />
+              <div className="file-menu-section-label">{t.toolbar.extSectionInline}</div>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('highlight')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extHighlight}</span>
+                <span className="file-menu-shortcut">==text==</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('superscript')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extSuperscript}</span>
+                <span className="file-menu-shortcut">^sup^</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="file-menu-item"
+                onMouseDown={keepEditorFocus}
+                onClick={() => triggerExtendedInsert('subscript')}
+              >
+                <span className="file-menu-item-label">{t.toolbar.extSubscript}</span>
+                <span className="file-menu-shortcut">~sub~</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="toolbar-divider" />
@@ -452,10 +1012,7 @@ const Toolbar = memo(function Toolbar({
           type="button"
           className="toolbar-btn"
           onMouseDown={keepEditorFocus}
-          onClick={() => {
-            setFileMenuOpen(false);
-            setTablePopoverOpen((prev) => !prev);
-          }}
+          onClick={() => togglePopover('table')}
           title={t.toolbar.tableButtonTitle}
         >
           <Table size={16} />
@@ -486,7 +1043,11 @@ const Toolbar = memo(function Toolbar({
               />
             </label>
             <div className="table-popover-actions">
-              <button type="button" className="btn-secondary" onClick={() => setTablePopoverOpen(false)}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setActivePopover(null)}
+              >
                 {t.toolbar.tableClose}
               </button>
               <button type="button" className="btn-primary" onClick={handleInsertTable}>
@@ -535,16 +1096,30 @@ const Toolbar = memo(function Toolbar({
           {isDirty && <span className="unsaved-badge">{t.toolbar.unsavedBadge}</span>}
           <ChevronDown size={13} className="toolbar-tab-chevron" />
         </button>
-        <button
-          type="button"
-          className="toolbar-lang-btn"
-          onClick={toggleLang}
-          title={t.toolbar.langButtonTitle}
-          aria-label={t.toolbar.langButtonTitle}
-        >
-          <Languages size={14} />
-          <span>{t.toolbar.langButtonLabel}</span>
-        </button>
+        {onToggleOutline && (
+          <button
+            type="button"
+            className={`toolbar-icon-pill-btn ${outlineOpen ? 'is-active' : ''}`}
+            onClick={onToggleOutline}
+            title={t.toolbar.outlineToggleTitle}
+            aria-label={t.toolbar.outlineToggleTitle}
+            aria-pressed={outlineOpen}
+          >
+            <ListTree size={15} />
+          </button>
+        )}
+        {onToggleFindReplace && (
+          <button
+            type="button"
+            className={`toolbar-icon-pill-btn ${findReplaceOpen ? 'is-active' : ''}`}
+            onClick={onToggleFindReplace}
+            title={t.toolbar.findReplaceTitle}
+            aria-label={t.toolbar.findReplaceTitle}
+            aria-pressed={findReplaceOpen}
+          >
+            <Search size={15} />
+          </button>
+        )}
         <button
           type="button"
           className="toolbar-icon-pill-btn"

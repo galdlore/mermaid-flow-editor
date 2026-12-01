@@ -34,6 +34,12 @@ describe('SettingsModal', () => {
     fireEvent.change(tabSelect, { target: { value: '4' } });
     expect(onChangeTabSize).toHaveBeenCalledWith(4);
 
+    const langSelect = screen.getByLabelText(/表示言語/);
+    fireEvent.change(langSelect, { target: { value: 'en' } });
+    expect(await screen.findByText('Editor & Storage Settings')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Display Language/), { target: { value: 'ja' } });
+    expect(await screen.findByText('エディタ・保存設定')).toBeInTheDocument();
+
     fireEvent.click(screen.getByLabelText('クラウド保存を有効にする'));
     fireEvent.click(screen.getByRole('button', { name: '設定を保存' }));
     expect(await screen.findByText('保存先のURLを入力してください。')).toBeInTheDocument();

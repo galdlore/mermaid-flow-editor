@@ -36,6 +36,7 @@ import {
   extractPasteableUrl,
   validateLinkHrefInput,
 } from './wysiwyg/linkUtils';
+import { DEFAULT_SEARCH_OPTIONS } from '../utils/searchReplace';
 
 if (typeof Range !== 'undefined') {
   if (typeof Range.prototype.getBoundingClientRect !== 'function') {
@@ -904,6 +905,214 @@ describe('WysiwygEditor inline link popover and shortcuts', () => {
       expect(
         screen.queryByRole('dialog', { name: jaCatalog.editor.linkPopoverAria })
       ).not.toBeInTheDocument();
+    });
+  });
+
+  it('inserts horizontal rule via imperative handle on non-empty and empty documents', async () => {
+    const onChange = vi.fn();
+    const onEditMermaid = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container, unmount } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="最初の段落"
+          onChange={onChange}
+          onEditMermaid={onEditMermaid}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.insertHorizontalRule();
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror hr')).not.toBeNull();
+    });
+    const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+    expect(lastMd).toContain('最初の段落');
+    expect(lastMd).toMatch(/(\*\*\*|---)/);
+    unmount();
+
+    const emptyOnChange = vi.fn();
+    const emptyRef = createRef<WysiwygEditorHandle>();
+    const emptyRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={emptyRef}
+          value=""
+          onChange={emptyOnChange}
+          onEditMermaid={onEditMermaid}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(emptyRender.container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+
+    emptyRef.current?.insertHorizontalRule();
+
+    await waitFor(() => {
+      expect(emptyRender.container.querySelector('.ProseMirror hr')).not.toBeNull();
+    });
+    const firstChild = emptyRender.container.querySelector('.ProseMirror')?.firstElementChild;
+    expect(firstChild?.tagName).toBe('HR');
+  });
+
+  it('highlights search matches in WYSIWYG mode, skips Mermaid blocks, and supports regex replace', async () => {
+    const onChange = vi.fn();
+    const onEditMermaid = vi.fn();
+    const onSearchSummaryChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const initialMd = [
+      'item-10 と item-20',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '  item_node[item-99]',
+      '```',
+    ].join('\n');
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value={initialMd}
+          onChange={onChange}
+          onEditMermaid={onEditMermaid}
+          onSearchSummaryChange={onSearchSummaryChange}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+
+    const summary = editorHandleRef.current?.syncSearch(
+      'item-(\\d+)',
+      { ...DEFAULT_SEARCH_OPTIONS, useRegex: true },
+      0
+    );
+    expect(summary?.count).toBe(2);
+    expect(container.querySelectorAll('.wysiwyg-search-match').length).toBe(2);
+    expect(container.querySelectorAll('.wysiwyg-search-match.is-active').length).toBe(1);
+
+    editorHandleRef.current?.jumpToSearchMatch(1);
+    expect(container.querySelector('.wysiwyg-search-match.is-active')?.textContent).toBe('item-20');
+
+    const replacedCount = editorHandleRef.current?.replaceAllSearchMatches('NO.$1');
+    expect(replacedCount).toBe(2);
+
+    await waitFor(() => {
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('NO.10 と NO.20');
+      expect(lastMd).toContain('item-99');
+    });
+  });
+
+  it('supports H5, inline code, image, code block language selector, and footnotes in WYSIWYG mode', async () => {
+    const onChange = vi.fn();
+    const onEditMermaid = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="本文"
+          onChange={onChange}
+          onEditMermaid={onEditMermaid}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.applyHeading(5);
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror h5')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.applyHeading(5);
+    editorHandleRef.current?.insertImage('https://example.com/a.png', 'サンプル');
+    await waitFor(() => {
+      const img = container.querySelector('.ProseMirror img[src]') as HTMLImageElement | null;
+      expect(img).not.toBeNull();
+      expect(img?.getAttribute('alt')).toBe('サンプル');
+    });
+
+    editorHandleRef.current?.insertFootnote('', '補足説明');
+    await waitFor(() => {
+      expect(
+        container.querySelector('.ProseMirror sup[data-type="footnote_reference"]')
+      ).not.toBeNull();
+      expect(
+        container.querySelector('.ProseMirror dl[data-type="footnote_definition"]')
+      ).not.toBeNull();
+    });
+
+    editorHandleRef.current?.applyCodeBlock('python');
+    const langSelect = await waitFor(() => {
+      const el = container.querySelector('.wysiwyg-code-lang-select') as HTMLSelectElement | null;
+      expect(el).not.toBeNull();
+      expect(el?.value).toBe('python');
+      return el!;
+    });
+
+    fireEvent.change(langSelect, { target: { value: 'typescript' } });
+    await waitFor(() => {
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('```typescript');
+      expect(lastMd).toContain('[^1]');
+      expect(lastMd).toContain('[^1]: 補足説明');
+    });
+
+    const copyBtn = container.querySelector('.wysiwyg-code-copy-btn') as HTMLButtonElement | null;
+    expect(copyBtn).not.toBeNull();
+  });
+
+  it('preserves [TOC], [!NOTE], and H~2~O across WYSIWYG round-trip and inserts clean extended blocks', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+    const initial = '[TOC]\n\n> [!NOTE]\n> msg\n\nH~2~O と ~~strike~~\n';
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value={initial}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror del')?.textContent).toBe('strike');
+      expect(container.querySelector('.ProseMirror')?.textContent).toContain('H~2~O');
+    });
+
+    editorHandleRef.current?.insertExtendedBlock('alertTip', 'ヒント文', '詳細', '中身');
+    await waitFor(() => {
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('[TOC]');
+      expect(lastMd).not.toContain('\\[TOC]');
+      expect(lastMd).toContain('> [!NOTE]');
+      expect(lastMd).not.toContain('\\[!NOTE]');
+      expect(lastMd).toContain('H~2~O');
+      expect(lastMd).not.toContain('H~~2~~O');
+      expect(lastMd).not.toContain('H\\~2\\~O');
+      expect(lastMd).toContain('> [!TIP]');
+      expect(lastMd).toContain('> ヒント文');
     });
   });
 });

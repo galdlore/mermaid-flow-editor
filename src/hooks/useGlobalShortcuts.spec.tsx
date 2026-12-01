@@ -84,4 +84,38 @@ describe('useGlobalShortcuts', () => {
     expect(opts.onSaveFileAs).toHaveBeenCalledTimes(1);
     expect(opts.onPrint).toHaveBeenCalledTimes(1);
   });
+
+  it('triggers Ctrl+F / Ctrl+H and closes regex assistant on Escape', () => {
+    const onOpenFind = vi.fn();
+    const onOpenReplace = vi.fn();
+    const onCloseRegexAssistant = vi.fn();
+
+    const { rerender } = render(
+      <ShortcutHarness
+        {...createDefaultOptions({
+          onOpenFind,
+          onOpenReplace,
+          onCloseRegexAssistant,
+        })}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'h', ctrlKey: true });
+    expect(onOpenFind).toHaveBeenCalledTimes(1);
+    expect(onOpenReplace).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ShortcutHarness
+        {...createDefaultOptions({
+          regexAssistantOpen: true,
+          onOpenFind,
+          onOpenReplace,
+          onCloseRegexAssistant,
+        })}
+      />
+    );
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onCloseRegexAssistant).toHaveBeenCalledTimes(1);
+  });
 });

@@ -2,73 +2,106 @@
 
 ## 1. システム概要
 
-Mermaid Flow Editorは、Markdown文書の編集とMermaid図のGUI作成を1つの画面に統合したエディタアプリケーションです。単一のReactおよびTypeScriptコードベースから、次の3つの配布形態を生成できる構成になっています。
+Mermaid Flow Editorは、Markdown文書の編集と33種類のMermaid図のGUI作成を1つの画面に統合したエディタアプリケーションです。単一のReactおよびTypeScriptコードベースから、3つの配布形態と外部埋め込みモードを構築できます。
 
 | 実行環境 | 基盤技術 | 特徴と用途 |
 |---|---|---|
-| Windowsデスクトップアプリ | Electron (`electron-builder` / NSIS) | OS標準のファイル選択ダイアログ、直接上書き保存、PDF書き出し、`remote:request`IPC経由のCORSフリー通信に対応 |
-| Webアプリケーション | Docker (`node:22-alpine` / `nginx:1.27-alpine`) | Raspberry Pi等のARM64環境を含むサーバで静的配信し、PCやAndroid端末から利用 |
-| Chrome拡張機能 | Manifest V3 (`chrome/build-extension.ts`) | ツールバーアイコンから専用タブで起動（外部接続は`optional_host_permissions`で保存先選択時のみ許可を要求） |
+| Windowsデスクトップアプリ | Electron (`electron-builder` / NSIS) | OS標準のファイル選択ダイアログ、直接上書き保存、PDF書き出し、`remote:request`IPC経由の通信に対応しています |
+| Webアプリケーション | Docker (`node:22-alpine` / `nginx:1.27-alpine`) | ARM64環境を含むサーバで静的配信し、PCやスマートフォンから利用できます |
+| Chrome拡張機能 | Manifest V3 (`chrome/build-extension.ts`) | 専用タブで起動し、クラウド接続時は`optional_host_permissions`で対象オリジンのみ許可を求めます |
+| 外部アプリ埋め込みモード | iframe通信 (`src/hooks/useEmbedBridge.ts`) | ホストアプリからの文書読み込みと保存通知に対応します（詳細は[EMBED_INTEGRATION.md](EMBED_INTEGRATION.md)に記載） |
 
 ## 2. 編集モードと画面仕様
 
 ### 2.1 デスクトップ表示（画面幅 769px 以上）
 
-ツールバー右側の切替ボタンにより、次の2つのモードを切り替えられます。選択したモードは`localStorage`の`mermaid-flow-editor:editor-mode`に保存されます（初回未設定時は2ペイン編集）。
+ツールバーのモード切替ボタンから、2ペイン編集モードと見た目編集モードを切り替えられます。選択したモードは`localStorage`の`mermaid-flow-editor:editor-mode`に保持され、初回アクセス時は2ペイン編集が選ばれます。
 
-| モード名 | 画面構成 | 主な操作 |
+| モード名 | 画面構成 | 主な操作と補助機能 |
 |---|---|---|
-| 2ペイン編集モード (`split`) | 左側にMarkdown原文テキストエリア、右側にプレビュー画面を並列表示 | 原文の直接編集、Tabキーによるインデント増減、`Enter`によるリスト継続と連番振り直し |
-| 見た目編集モード (`wysiwyg`) | `@milkdown/kit`による1画面のWYSIWYGエディタを表示 | 見出し・太字・リスト・引用・表の直接入力、チェックボックスのクリック切替、表内カーソル時の行/列操作ボタン |
+| 2ペイン編集モード (`split`) | 左側にMarkdown入力欄、右側にライブプレビューを表示 | 書式ショートカット、表編集補助バーとTabセル移動、Enterリスト継続、Tabインデントを利用できます |
+| 見た目編集モード (`wysiwyg`) | `@milkdown/kit`による単一ペインのWYSIWYGエディタを表示 | 見出しや表の直接入力、ブロックメニュー、スラッシュコマンド、リンク編集ポップオーバーに対応します |
 
 ### 2.2 モバイル表示（画面幅 768px 以下）
 
-狭い画面で縦幅を確保するため、2ペイン並列表示を行わず上部スイッチによる単一ペイン切替を行います。初期表示は「見た目編集」です。
+狭い画面で編集領域を確保するため、2ペイン並列表示をせず上部タブによる単一ペイン切替を行います。初回アクセス時の表示は見た目編集モードとなり、上部のスイッチから「見た目編集」「編集」「プレビュー」を切り替えられます。ファイル名ボタンから開くタブ一覧シートを用意し、アウトラインパネルを開いた場合はエディタ上部に縦積みで配置します。
 
-| 切替ボタン | 表示内容 |
-|---|---|
-| 見た目編集 | `@milkdown/kit`を用いた直接編集ビュー（初回アクセス時の初期表示） |
-| 編集 | Markdown原文のテキストエリア表示 |
-| プレビュー | 描画結果とMermaid図のプレビュー専用表示 |
+### 2.3 ツールバー構成と遅延読込
 
-### 2.3 ツールバー・メニュー構成と遅延読込
+`src/components/Toolbar.tsx`は「ファイル」メニューに基本操作（新規、開く、保存、別名保存）、クラウド操作（開く、保存、別名保存）、出力（HTML出力、PDF出力、印刷）をまとめています。編集操作ボタンとしては見出しH1〜H3とH4〜H6ドロップダウン、太字、斜体、打ち消し線、インラインコード、リンク、クラウド文書リンク、画像挿入、箇条書き、番号付きリスト、タスクリスト、引用、言語指定付きコードブロック、脚注、水平区切り線、拡張Markdownメニュー、表挿入、Mermaid新規作成を配置しました。
 
-1. **ファイルメニュー統合**: `src/components/Toolbar.tsx`の「ファイル」ドロップダウン内に、基本操作（新規、開く、保存、別名保存）、クラウド操作（クラウドから開く、クラウドに保存、クラウドに別名保存）、およびエクスポート（HTML出力、PDF出力、印刷）を集約しています。
-2. **設定・ヘルプボタン**: ツールバー右端のアイコンボタンから設定モーダル（`SettingsModal`）と使い方ガイド（新規タブとして表示）を呼び出せます。Tabインデント幅（2または4スペース）は設定モーダルから変更します。
-3. **モーダル遅延読込**: `MermaidModal`、`SettingsModal`、`CloudBrowserModal`は`src/App.tsx`から`React.lazy`で遅延読み込みし、初期ロードバンドルを軽量化しています。`@xyflow/react`のスタイルも`MermaidModal`側で読み込みます。
+ツールバー右端の補助エリアでは開いているタブ一覧ボタン、見出しアウトライン切替、検索・置換ボタン、設定ボタン、使い方ガイドボタンを提供します。表示言語の英語・日本語切替はツールバーから`SettingsModal`上部に移し、編集領域を広く保つ構成としました。
 
-### 2.4 2ペイン直接編集のリスト継続とTabインデント
+初期読み込みを軽量化するため、`MermaidModal`、`SettingsModal`、`CloudBrowserModal`、`RegexAssistantModal`、`WysiwygEditor`、`MarkdownPreviewPane`は`React.lazy`で遅延読み込みしています。各モーダルは`ModalErrorBoundary`で囲み、読み込みや描画のエラー発生時に画面全体が停止しないよう保護します。
 
-1. **Tabインデント**: `src/utils/markdownTabIndent.ts`により、設定されたスペース幅（2または4）で単一行・複数行のインデント増減を行えます。
-2. **Enterリスト継続・連番振り直し**: `src/utils/markdownListContinue.ts`により、箇条書き、タスクリスト、番号付きリストの行末または行途中で`Enter`を押すと次行へ記号または次の番号を挿入し、後続の連続した同階層番号付きリストを自動で連番へ振り直します。空のリスト項目で`Enter`を押した場合はリストを終了し、後ろに残った番号付きリストを`1.`から振り直します。コードフェンス内やIME変換中は無効です。
+### 2.4 2ペイン編集の補助機能
+
+2ペイン編集のテキストエリアでは、入力効率を高める3種類の補助機能を組み込んでいます。
+
+`src/utils/markdownTabIndent.ts`は、設定画面で選んだ2または4スペース幅によるTabインデント増減を単一行と複数選択行の両方に適用します。`src/utils/markdownListContinue.ts`は、箇条書き、タスクリスト、番号付きリストで`Enter`を押したときに次行へ記号や連番を補完し、後続の番号付きリストを自動で振り直します。空のリスト行で`Enter`を押すとリストを抜けて後続を`1.`から振り直し、コードフェンス内やIME変換中は発動しない仕様です。
+
+書式ショートカットとして`Ctrl+B`（太字）、`Ctrl+I`（斜体）、`Ctrl+E`（インラインコード）、`Ctrl+K`（リンク）、`Ctrl+Shift+X`（打ち消し線）を実装しました。同じ記号で囲まれた状態から再度実行すると記号を外すトグル動作を行い、`Ctrl+K`実行時にURLを選択していた場合はそのURLをリンク先として自動設定します。さらに`src/utils/markdownTableHelper.ts`により、カーソルがMarkdown表内にある間だけ編集欄ヘッダに左揃え・中央揃え・右揃え・行追加・列追加・整形ボタンを表示し、セル内の`Tab`と`Shift+Tab`による前後セル移動や末尾からの新規行追加にも対応します。
 
 ### 2.5 見た目編集モード（WYSIWYG）の仕様
 
-実装は`src/components/WysiwygEditor.tsx`が担います。プラグイン構成は`commonmark`、`gfm`、`history`、`listener`およびカスタムNodeViewプラグインです。
+実装は`src/components/WysiwygEditor.tsx`および`src/components/wysiwyg/`配下のモジュールが担います。Milkdownのプラグイン構成は`commonmark`、`gfm`、`history`、`listener`、`block`、`cursor`に加え、カスタムNodeViewプラグイン、検索装飾プラグイン、リンク操作プラグイン、表操作プラグイン、スラッシュメニュープラグインです。
 
-1. **ツールバー書式コマンドの共通化**: `src/components/MarkdownEditor.tsx`が現在の編集モードと画面幅を判定し、各書式操作をMilkdownコマンドまたはテキストエリア操作へ振り分けます。
-2. **Mermaidブロックの扱い**: 言語指定が`mermaid`のコードブロックは専用のNodeView（`contentEditable="false"`）としてSVGを描画し、「この図をGUIで編集」ボタンから`MermaidModal`を開きます。
-3. **コンテキスト表操作とdirty抑止**: カーソルが表内にあるときだけヘッダへ行/列の追加削除ボタンを表示します。外部値反映直後の正規化による不要な`isDirty`化を抑止しています。
+| 補助モジュール | 主な役割 |
+|---|---|
+| `src/components/wysiwyg/mermaidNodeView.ts` | `mermaid`コードブロックをGUI編集ボタン付きSVGカードとして表示し、通常コードブロックには言語選択プルダウンとコピーボタンを配置します |
+| `src/components/wysiwyg/WysiwygBlockMenus.tsx` | 行頭の「+」メニューや「/」入力から標準ブロック、H4〜H6、脚注、区切り線、Mermaid図を挿入でき、左端ハンドルから移動・複製・削除を実行します |
+| `src/components/wysiwyg/WysiwygTableControls.tsx` | 表へのホバーおよびカーソル移動に連動し、行や列の挿入・削除・複製と列配置変更メニューを表示します |
+| `src/components/wysiwyg/WysiwygLinkPopover.tsx` | リンククリック時にプレビュー・編集・リンク解除ポップオーバーを開き、`Ctrl+クリック`で別タブまたは外部ブラウザを開きます |
+| `src/components/wysiwyg/editorCommands.ts` | ツールバーやアウトラインパネルからの見出しジャンプ（`scrollToHeading`）や拡張ブロック挿入（`insertExtendedBlock`）を実行します |
 
-## 3. 複数タブ管理とドラッグ＆ドロップ仕様
+WYSIWYGと2ペイン編集の往復でMarkdown構文が壊れないよう、`remarkGFMPlugin`に`singleTilde: false`を指定して下付き文字の誤変換を防いでいます。また、`src/utils/remarkExtendedMarkdown.ts`の`extendedMarkdownTextRemarkHandler`により、`[TOC]`マーカーやGitHubアラートの`[!NOTE]`記法、単一チルダへ不要なバックスラッシュが付く現象を抑止しています。外部値の再読込による不要な`isDirty`化も抑止済みです。
 
-タブ制御の純粋ロジックは`src/utils/documentTabs.ts`、UIは`src/components/TabBar.tsx`と`src/components/Toolbar.tsx`が担当します。
+## 3. 標準・拡張Markdownおよびアウトライン仕様
 
-### 3.1 タブデータと状態永続化
+### 3.1 標準Markdown挿入機能
 
-各タブは`id`、`filePath`（未保存時は`null`）、`content`、`isDirty`、`remoteFileName`、`isGuide`を保持します。ブラウザ環境では`localStorage`（キー`mermaid-flow-editor:tabs-v1`）への保存を350msデバウンスして負荷を抑えつつ、`beforeunload`および`pagehide`イベントで即時フラッシュします。旧ドラフトキー`mermaid-flow-editor:draft`が残っている場合は初回読込時に引き継ぎます。
+`Toolbar.tsx`と`MarkdownEditor.tsx`および`src/utils/markdownFootnotes.ts`により、見出しH4〜H6、インラインコード、画像、言語指定付きコードブロック、脚注（`[^1]`）、水平区切り線をメニューから挿入できます。水平区切り線は前後の空行を自動調整し、直前の行がSetext見出しとして誤解釈される現象を防ぎます。
 
-### 3.2 同名ファイルの連番表示ルール
+画像挿入ポップオーバーは外部URL、相対パス、および2MB以下のローカル画像ファイル（PNG、JPEG、GIF、WEBPのData URL化）を受け付けます。`validateImageSrc`によって`javascript:`などの危険なスキーム、制御文字、`//`始まりのプロトコル相対URL、およびスクリプトを含みうるSVGのData URLを拒否する設計です。
 
-`computeTabDisplayTitles`関数により、ローカルファイル名、使い方ガイド名、またはクラウド上のファイル名を基に表示タイトルを決定します。開いているタブ間で表示名が重複した場合は`(2)`、`(3)`の連番を拡張子の直前へ付与します。
+### 3.2 拡張Markdown描画とアウトライン
 
-### 3.3 レスポンシブなタブUIとドラッグ＆ドロップ
+`src/components/MarkdownPreviewPane.tsx`は`react-markdown`上で次のプラグインを組み合わせ、2ペインプレビューと書き出しHTMLを描画します。
 
-デスクトップではツールバー直下の横スクロールタブバー、モバイルではファイル名ピルから開くタブ一覧シートを表示します。`.md`、`.markdown`、`.txt`のドロップは複数ファイル同時受付に対応し、Chromium系ブラウザでは書き込み用ハンドルも回収します。
+| 機能 | 記法・UI | 実装モジュールと安全な処理方針 |
+|---|---|---|
+| 数式表示 | `$...$` / `$$...$$` | `remark-math`と`rehype-katex`を用い、`katex/dist/katex.min.css`はプレビュー側で遅延読み込みします |
+| GitHub形式アラート | `> [!NOTE]` 等5種 | `remarkGithubAlerts`がNOTE、TIP、IMPORTANT、WARNING、CAUTIONを検出し、`div.markdown-alert`へ変換します |
+| 安全な折りたたみ | `<details><summary>` | `remarkSafeDetails`が`rehype-raw`を使わずにASTレベルで変換し、`onclick`等の任意属性や`<script>`は実行せず文字列化します |
+| コードハイライトとコピー | 言語付きコード枠 | `rehype-highlight`に`plainText: ['mermaid']`と`detect: false`を設定し、Mermaid描画を保護したままコピーボタンを提供します |
+| 目次自動生成とアウトライン | `[TOC]` と見出し一覧 | `remarkTocAndHeadingIds`が見出しID付与と目次生成を担い、`src/components/OutlinePanel.tsx`から両編集モードの見出し位置へ移動します |
+| インライン装飾 | `==強調==` / `^上付き^` / `~下付き~` | `remarkExtendedInline`と`[remarkGfm, { singleTilde: false }]`を併用し、`~~取り消し線~~`や脚注`[^1]`と衝突しないよう解析します |
 
-## 4. ローカル入出力・HTML/PDF出力・クラウド保存設計
+見出し抽出を担当する`src/utils/markdownOutline.ts`は、コードフェンス内の`#`行を除外し、重複見出しには`-1`、`-2`の連番を付与します。CRLFとLFが混在する文書でも行単位でバイト位置を計算するため、2ペイン編集欄での選択位置がずれません。
 
-ローカルおよびエクスポートI/Oは`src/utils/fileAdapter.ts`と`src/utils/htmlExport.ts`、リモート保存とWebDAV閲覧は`src/utils/remoteStorage.ts`と`src/hooks/useCloudStorage.ts`が担当します。
+## 4. 検索・置換および正規表現アシスタント仕様
+
+### 4.1 エディタ内検索・置換
+
+`src/components/FindReplaceBar.tsx`は`Ctrl+F`（検索）および`Ctrl+H`（置換展開）でエディタ上部に開きます。`src/utils/searchReplace.ts`が検索エンジンを提供し、2ペイン編集だけでなく`src/components/wysiwyg/searchPlugin.ts`を通じて見た目編集モード内のリアルタイムハイライト、前後移動、単一置換、一括置換にも対応します。
+
+検索オプションとして大文字小文字の区別、単語単位、正規表現モード、複数行モード（`m`）、ドット改行一致（`s`）を切り替えられます。正規表現置換時は`$1`や`$<name>`などのキャプチャグループ、`$&`、`$$`、`\n`、`\t`を展開でき、2ペイン一括置換直後はテーブル判定状態も更新します。
+
+### 4.2 正規表現アシスタント
+
+検索バーの専用ボタンから`src/components/RegexAssistantModal.tsx`を開くと、正規表現の組み立て・構文解説・動作テストを1つの画面で行えます。
+
+`src/utils/regex/builder.ts`と`presets.ts`がアンカーや数量子などを選ぶGUIビルダーとプリセット集を担当します。`explainer.ts`は`@eslint-community/regexpp`のASTパーサを用いて入力パターンのトークン分解解説と落とし穴警告（空白や全角スペース混入、意図しない貪欲一致など）を日本語および英語で提示します。パターンテストと置換プレビューは`src/utils/regex/tester.ts`および静的モジュールWeb Worker（`regexWorker.ts`）上で実行され、バックトラッキング等で時間がかかる場合はタイムアウトで強制終了してメインUIのフリーズを防ぎます。Blob URLやインラインスクリプトを使わないため、Chrome拡張機能とNginxの厳格なCSP下でもそのまま動作します。
+
+## 5. 複数タブ管理とドキュメントリンク仕様
+
+タブ制御の純粋ロジックは`src/utils/documentTabs.ts`、UIは`src/components/TabBar.tsx`が担当します。各タブは`id`、`filePath`、`content`、`isDirty`、`remoteFileName`、`isGuide`を保持し、`localStorage`（`mermaid-flow-editor:tabs-v1`）へ350msデバウンス付きで永続化されます。ページ離脱時は`beforeunload`と`pagehide`で即時保存し、旧キー`mermaid-flow-editor:draft`からの移行にも対応します。
+
+開いているタブ間で表示名が重複した場合は`computeTabDisplayTitles`により`(2)`、`(3)`の番号を拡張子直前へ付与します。`.md`、`.markdown`、`.txt`のドロップは複数ファイル同時受付に対応し、Chromium系ブラウザでは上書き保存用ハンドルも引き継ぎます。また、`src/hooks/useMarkdownLinkNavigation.ts`と`src/utils/markdownLinks.ts`により、プレビューや見た目編集でローカルやクラウド上の相対Markdownリンクをクリックすると対応ファイルを探して別タブで開きます。
+
+## 6. ローカル入出力・HTML/PDF出力・クラウド保存・セキュリティ設計
+
+入出力処理は`src/utils/fileAdapter.ts`と`src/utils/htmlExport.ts`、リモート保存は`src/utils/remoteStorage.ts`と`src/hooks/useCloudStorage.ts`が担います。
 
 | 操作 | Electron環境 | ブラウザ / Chrome拡張環境 |
 |---|---|---|
@@ -77,57 +110,63 @@ Mermaid Flow Editorは、Markdown文書の編集とMermaid図のGUI作成を1つ
 | PDF出力・印刷 | `printToPDF`で直接PDF書込（印刷は`window.print()`） | `window.print()`と`@media print`スタイルでPDF保存 |
 | クラウド開く・一覧・フォルダ作成・保存 | `remote:request`IPCでメインプロセスからHTTP/WebDAV通信 | `fetch()`＋Chrome拡張時は`optional_host_permissions`の動的取得 |
 
-### 4.1 クラウド設定と認証情報の暗号化
+`extractCleanPreviewHtml`（`htmlExport.ts`）はプレビューDOMから`.mermaid-edit-float-btn`と`.markdown-code-copy-btn`を取り除いたうえで、アラート、折りたたみ、シンタックスハイライト用CSSを埋め込んだ単体HTMLを生成します。書き出しHTMLでは外部フォントファイルへ依存しないよう`.katex-html`を非表示にし、KaTeXが同梱する`.katex-mathml`を用いてオフラインでも標準ブラウザ上で数式が描画される仕組みです。
 
-1. **対応プロトコル**: OpenCloud/Nextcloud等のWebDAV（`PROPFIND`による階層一覧、`GET`読込、`PUT`保存、`MKCOL`フォルダ作成）と汎用HTTP API（`PUT`/`POST`、Markdown原文またはJSON）に対応しています。
-2. **暗号化保持**: `src/utils/secretCrypto.ts`を用い、初期状態では認証情報をメモリ上のみ保持します。永続化を許可した場合のみ、ユーザーが入力したパスフレーズからPBKDF2-SHA256（210,000回反復）とAES-256-GCMで暗号化して`mermaid-flow-editor:remote-secret-v1`へ保存します（パスフレーズ自体は保存しません）。
-3. **非同期保存の競合保護**: ローカル保存やクラウド保存の完了時に、保存開始時点の本文と現在の本文が一致する場合のみ`isDirty`を`false`へ戻し、保存中の追加入力を保護します。
+### 6.1 クラウド設定と認証情報の暗号化
 
-### 4.2 セキュリティ対策
+OpenCloud/Nextcloud等のWebDAV（`PROPFIND`一覧、`GET`読込、`PUT`保存、`MKCOL`フォルダ作成）と汎用HTTP API（`PUT`/`POST`）に対応しています。認証情報は初期状態ではメモリ上のみに保持し、永続化を選んだ場合だけ`src/utils/secretCrypto.ts`でユーザー入力パスフレーズからPBKDF2-SHA256（210,000回反復）とAES-256-GCMで暗号化して`mermaid-flow-editor:remote-secret-v1`へ保存します。非同期保存の完了時は保存開始時点と現在の本文が一致する場合だけ`isDirty`を`false`へ戻し、保存中の追記内容が未保存状態から外れるのを防ぎます。
 
-1. **Electron分離**: `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`を有効化し、`remote:request`IPCでも`http:`/`https:`URL、許可メソッド、10MB上限を検証します。
-2. **SVGおよびURLサニタイズ**: `src/utils/mermaidRender.ts`で`securityLevel: 'strict'`、`DOMParser`による危険タグ・イベント属性除去、最大64件のLRU描画キャッシュを実施しています。`src/utils/inputSafeguard.ts`では`//`始まりのプロトコル相対URLも拒否します。
-3. **HTTPヘッダとCSP**: `index.html`と`docker/nginx.conf`で`object-src 'none'`、`form-action 'none'`、`frame-ancestors 'none'`（Nginx側）を維持し、クラウド通信向けに`connect-src 'self' https: http:`を設定しています。
+### 6.2 セキュリティ対策
 
-## 5. Mermaid図 GUIエディタ仕様
+Electronでは`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`を有効化し、`remote:request`IPCでも`http:`/`https:`URL、許可メソッド、10MB上限を検証します。Markdown描画では`rehype-raw`を使用せず、`<script>`等の生HTMLはそのままテキストとしてエスケープします。画像URLは`http(s):`またはラスター画像Data URLのみを許可し、Mermaid描画は`src/utils/mermaidRender.ts`で`securityLevel: 'strict'`と`DOMParser`サニタイズ、最大64件のLRUキャッシュを適用します。CSPは`script-src 'self'`（Chrome拡張）、`object-src 'none'`、`form-action 'none'`、`frame-ancestors 'none'`（Nginx側）を設定し、正規表現テスト用Web Workerを含めて動的コード評価を排除しています。
 
-文書内の```` ```mermaid ````ブロックは`src/utils/markdownMermaidBlocks.ts`でCommonMarkフェンス規則に沿って抽出・置換されます。レイアウトメタデータは`src/utils/mermaidEnvelope.ts`を通じて`%% @gui-state: <JSON>`コメント行へ保存し、コメントなしの手書きMermaidコードも各コンバータでパースします。
+## 7. Mermaid図 GUIエディタ仕様
 
-対応している図の種類は、フローチャート、スイムレーン図（`swimlane-beta`）、ツリービュー（`treeView-beta`）、カンバン、円グラフ、棒・折れ線グラフ（`xychart-beta`）、アーキテクチャ図（`architecture-beta`）、マインドマップ、四象限チャート、シーケンス図、クラス図、状態遷移図、ER図、ガントチャート、C4図（`C4Context`等）、Gitグラフ（`gitGraph`）、タイムライン（`timeline`）、ブロック図（`block-beta`）、レールロード図（`railroad-beta`等4方言）、石川図（`ishikawa-beta`）、ユーザージャーニー図（`journey`）、ツリーマップ（`treemap-beta`）、ベン図（`venn-beta`）、ウォードリーマップ（`wardley-beta`）、クネビン図（`cynefin-beta`）、要件図（`requirementDiagram`）、パケット図（`packet-beta`）、イベントモデリング図（`eventmodeling`）、サンキー図（`sankey-beta`）、レーダーチャート（`radar-beta`）、バージョン情報（`info`）の全31種類です。
+文書内の```` ```mermaid ````ブロックは`src/utils/markdownMermaidBlocks.ts`でCommonMarkフェンス規則に沿って抽出・置換されます。GUIの座標や設定メタデータは`src/utils/mermaidEnvelope.ts`を通じて`%% @gui-state: <JSON>`コメント行へ保持しつつ、コメントなしの手書きMermaidコードも各コンバータが解析します。
 
-## 6. テスト・ビルドおよびCI/CD仕様
+対応している図の種類は、フローチャート、スイムレーン図（`swimlane-beta`）、ツリービュー（`treeView-beta`）、カンバン、円グラフ、XYチャート（`xychart-beta`）、アーキテクチャ図（`architecture-beta`）、マインドマップ、四象限チャート、シーケンス図、クラス図、状態遷移図、ER図、ガントチャート、C4図（`C4Context`等）、Gitグラフ（`gitGraph`）、タイムライン（`timeline`）、ブロック図（`block-beta`）、レールロード図（`railroad-beta`等4方言）、石川図（`ishikawa-beta`）、ユーザージャーニー図（`journey`）、ツリーマップ（`treemap-beta`）、ベン図（`venn-beta`）、ウォードリーマップ（`wardley-beta`）、クネビン図（`cynefin-beta`）、要件図（`requirementDiagram`）、パケット図（`packet-beta`）、イベントモデリング図（`eventmodeling`）、サンキー図（`sankey-beta`）、レーダーチャート（`radar-beta`）、バージョン情報（`info`）、エージェントフロー（`agentflow` / `agentflow-beta`）、ユースケース図（`usecase`）の全33種類です。
 
-### 6.1 ローカルコマンド
+## 8. ショートカット・テストおよびCI/CD仕様
+
+### 8.1 キーボードショートカット
+
+グローバルショートカット（`src/hooks/useGlobalShortcuts.ts`）と2ペイン編集内ショートカットは次のとおりです。
+
+| キー操作 | 動作内容 |
+|---|---|
+| `Ctrl + N` / `Alt + N` | 新規タブを作成（ブラウザ環境では`Alt+N`または`Ctrl+Alt+N`も使用可能） |
+| `Ctrl + O` | ローカルのMarkdownファイルを開く |
+| `Ctrl + S` / `Ctrl + Shift + S` | 上書き保存 / 名前を付けて保存 |
+| `Ctrl + P` | 印刷またはPDF書き出し |
+| `Ctrl + F` / `Ctrl + H` | 検索バーを開く / 置換欄を展開して開く |
+| `Ctrl + B` / `I` / `E` / `K` / `Shift + X` | 2ペイン編集での太字・斜体・インラインコード・リンク・打ち消し線の挿入と解除 |
+| `Escape` | 開いているモーダル、ドロップダウンメニュー、タブ一覧シートを閉じる |
+
+### 8.2 ローカルコマンドとGitHub Actions
 
 | コマンド | 処理内容 |
 |---|---|
-| `npm run dev` | Vite開発サーバとElectronアプリを同時起動 |
-| `npm test` | `npm run test:unit`（`node --test "src/utils/*.test.ts"`）と`npm run test:ui`（`vitest run`）を連続実行 |
-| `npm run build` | 型検査（`tsc --noEmit`）、Electronメインコンパイル、Vite本番ビルドを実行 |
-| `npm run dist` | `npm run build`のあと`electron-builder --publish never`で`release/`へNSISインストーラを出力 |
-| `npm run build:extension` | Chrome拡張機能用にビルドし、`dist-extension/manifest.json`へバージョンと`optional_host_permissions`を反映 |
+| `npm run dev` | Vite開発サーバとElectronアプリを同時起動します |
+| `npm test` | `npm run test:unit`（`node --test "src/utils/*.test.ts"`）と`npm run test:ui`（`vitest run`）を連続実行します |
+| `npm run build` | 型検査（`tsc --noEmit`）、Electronコンパイル（`compile:electron`）、Vite本番ビルドを実行します |
+| `npm run dist` | `npm run build`のあと`electron-builder --publish never`で`release/`へNSISインストーラを出力します |
+| `npm run build:extension` | Chrome拡張機能用にビルドし、`dist-extension/manifest.json`へバージョンと`optional_host_permissions`を反映します |
 
-### 6.2 GitHub Actionsワークフロー
+GitHub Actionsでは`.github/workflows/ci.yml`（push・PR時のテスト・Electron/Viteビルド・拡張ビルド検証）、`docker-publish.yml`（`linux/amd64`と`linux/arm64`コンテナイメージのGHCR公開）、`release-windows.yml`（`package.json`のバージョン更新を契機としたWindowsインストーラとChrome拡張ZIPのGitHub Release公開）を運用しています。
 
-| ワークフロー | トリガー | 実行内容 |
-|---|---|---|
-| `.github/workflows/ci.yml` | `main`へのプッシュおよびプルリクエスト | `npm test`、`npm run build`、`npm run build:extension`を実行して品質を検証 |
-| `.github/workflows/docker-publish.yml` | `main`へのプッシュおよび手動実行 | `linux/amd64`と`linux/arm64`向けDockerイメージをGHCRへ公開 |
-| `.github/workflows/release-windows.yml` | `package.json`または同ワークフロー変更を伴う`main`プッシュ、および手動実行 | バージョン未タグ時に`npm test`を実行後、Windowsインストーラ（`.exe`）とChrome拡張機能ZIPをビルドしてGitHub Releaseを作成 |
-
-## 7. ディレクトリ構成
+## 9. ディレクトリ構成
 
 | パス | 役割 |
 |---|---|
-| `src/components/` | UIコンポーネント群（ツールバー、タブバー、設定モーダル、クラウドブラウザ、各エディタ、31種類の図用キャンバスとインスペクタ） |
-| `src/diagrams/` | 31種類の図表プラグイン・個別データ型定義・遅延読み込みレジストリ |
-| `src/hooks/` | 状態・操作カスタムフック群（`useDocumentTabs`, `useLocalFileActions`, `useCloudStorage`, `useCloudDocumentActions`, `useMarkdownLinkNavigation`, `useEmbedBridge`, `useGlobalShortcuts`） |
-| `src/styles/` | モジュール分割されたCSS群（`base-editor.css`, `modals.css`, `diagrams.css`, `diagrams/*.css`, `responsive-print.css`） |
-| `src/utils/` | Markdown/Mermaidパーサとジェネレータ群、WebDAV/暗号化ストレージ、タブ管理、ファイルアダプタ、HTML出力、SVGサニタイズ、単体テスト群 |
+| `src/components/` | UIコンポーネント群（ツールバー、タブバー、設定モーダル、クラウドブラウザ、検索置換バー、正規表現モーダル、アウトラインパネル、各エディタ、33種類の図用キャンバス・インスペクタ、`ModalErrorBoundary`、`wysiwyg/`サブモジュール） |
+| `src/diagrams/` | 33種類の図表プラグイン・個別データ型定義・遅延読み込みレジストリ |
+| `src/hooks/` | 状態・操作フック群（`useDocumentTabs`, `useLocalFileActions`, `useCloudStorage`, `useCloudDocumentActions`, `useMarkdownLinkNavigation`, `useEmbedBridge`, `useGlobalShortcuts`） |
+| `src/styles/` | 分割CSS群（`base-editor.css`, `wysiwyg-editor.css`, `find-replace.css`, `modal-dialogs.css`, `modals.css`, `diagrams.css`, `diagrams/*.css`, `responsive-print.css`） |
+| `src/utils/` | Markdown解析・補助（`remarkExtendedMarkdown.ts`, `markdownOutline.ts`, `markdownTableHelper.ts`, `markdownFootnotes.ts`, `codeLanguages.ts`, `searchReplace.ts`）、正規表現エンジン（`regex/`）、33種類の図コンバータ、クラウド・暗号化・ファイル出力・単体テスト群 |
+| `src/locales/` | 日本語（`ja.ts`, `ja/*.ts`）・英語（`en.ts`, `en/*.ts`）・ヘルプテンプレート（`templates.ts`）・型定義（`types.ts`, `types/*.ts`） |
+| `src/types/` | 33種類の図データモデル統合型およびファイルI/O・Electron API型定義（`editor.ts`） |
 | `src/test/` | Vitest用jsdomセットアップ（`setupVitest.ts`） |
-| `src/locales/` | 日本語（`ja.ts`）・英語（`en.ts`）・ガイドテンプレート群・型定義（`types.ts`） |
-| `src/types/` | 31種類の図データモデル統合エクスポートおよびファイルI/O・Electron API型定義（`editor.ts`） |
 | `electron/` | Electronメインプロセス（`main.ts`）およびプリロード（`preload.ts`） |
-| `chrome/` | Chrome拡張機能のバックグラウンドスクリプト（`background.ts`）およびビルド生成スクリプト（`build-extension.ts`） |
+| `chrome/` | Chrome拡張機能のバックグラウンドスクリプト（`background.ts`）およびビルドスクリプト（`build-extension.ts`） |
 | `docker/` | 静的配信用Nginx設定ファイル（`nginx.conf`） |
-| `docs/` | プライバシーポリシー（`privacy.html`）および本仕様書（`SPECIFICATION.md`） |
+| `docs/` | 仕様書（`SPECIFICATION.md`）、埋め込み統合仕様（`EMBED_INTEGRATION.md`）、プライバシーポリシー（`privacy.html`）、ストア紹介テキスト（`STORE_LISTING_EN.md`, `STORE_LISTING_JA.md`） |

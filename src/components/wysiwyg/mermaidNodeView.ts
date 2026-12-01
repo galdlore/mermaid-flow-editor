@@ -1,8 +1,9 @@
 import { serializerCtx } from '@milkdown/kit/core';
 import { codeBlockSchema } from '@milkdown/kit/preset/commonmark';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import type { NodeView } from '@milkdown/kit/prose/view';
+import type { NodeView, ViewMutationRecord } from '@milkdown/kit/prose/view';
 import { $view } from '@milkdown/kit/utils';
+import { CODE_LANGUAGE_OPTIONS, normalizeCodeLanguage } from '../../utils/codeLanguages';
 import { renderMermaidSvg } from '../../utils/mermaidRender';
 import type { WysiwygEditorStrings } from './types';
 
@@ -60,19 +61,139 @@ export function createMermaidBlockViewPlugin(deps: CreateMermaidBlockViewDeps) {
   return $view(codeBlockSchema.node, (ctx) => {
     return (initialNode, view, getPos): NodeView => {
       if (!isMermaidCodeBlock(initialNode)) {
+        let currentCodeNode = initialNode;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'wysiwyg-code-block-wrapper';
+
+        const header = document.createElement('div');
+        header.className = 'wysiwyg-code-block-header';
+        header.contentEditable = 'false';
+
+        const select = document.createElement('select');
+        select.className = 'wysiwyg-code-lang-select';
+        select.setAttribute('aria-label', deps.getStrings().codeBlockLangAria);
+        for (const opt of CODE_LANGUAGE_OPTIONS) {
+          const el = document.createElement('option');
+          el.value = opt.value;
+          el.textContent = opt.label;
+          select.appendChild(el);
+        }
+
+        const syncSelectLanguage = (rawLang: unknown): void => {
+          const lang = normalizeCodeLanguage(String(rawLang ?? ''));
+          const hasPreset = CODE_LANGUAGE_OPTIONS.some((o) => o.value === lang);
+          let customOpt = select.querySelector(
+            'option[data-custom="true"]'
+          ) as HTMLOptionElement | null;
+          if (!hasPreset && lang) {
+            if (!customOpt) {
+              customOpt = document.createElement('option');
+              customOpt.dataset.custom = 'true';
+              select.appendChild(customOpt);
+            }
+            customOpt.value = lang;
+            customOpt.textContent = lang;
+          } else if (customOpt) {
+            customOpt.remove();
+          }
+          select.value = lang;
+        };
+
+        syncSelectLanguage(initialNode.attrs.language);
+
+        const handleSelectChange = (): void => {
+          const pos = typeof getPos === 'function' ? getPos() : undefined;
+          if (typeof pos !== 'number') {
+            return;
+          }
+          const nextLang = normalizeCodeLanguage(select.value);
+          const tr = view.state.tr.setNodeMarkup(pos, undefined, {
+            ...currentCodeNode.attrs,
+            language: nextLang,
+          });
+          view.dispatch(tr);
+          const serialized = ctx.get(serializerCtx)(view.state.doc);
+          if (serialized !== deps.getLastEmitted()) {
+            deps.onSyncExternalMarkdown(serialized);
+          }
+        };
+
+        select.addEventListener('change', handleSelectChange);
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'wysiwyg-code-copy-btn';
+        const initialStrings = deps.getStrings();
+        copyBtn.textContent = initialStrings.copyCodeLabel;
+        copyBtn.setAttribute('aria-label', initialStrings.copyCodeAria);
+        copyBtn.title = initialStrings.copyCodeAria;
+
+        let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+        const handleCopyMouseDown = (event: MouseEvent): void => {
+          event.preventDefault();
+          event.stopPropagation();
+        };
+        const handleCopyClick = (event: MouseEvent): void => {
+          event.preventDefault();
+          event.stopPropagation();
+          void navigator.clipboard?.writeText?.(currentCodeNode.textContent);
+          const latest = deps.getStrings();
+          copyBtn.textContent = latest.copiedCodeLabel;
+          copyBtn.classList.add('is-copied');
+          if (copyResetTimer !== null) {
+            clearTimeout(copyResetTimer);
+          }
+          copyResetTimer = setTimeout(() => {
+            copyResetTimer = null;
+            copyBtn.textContent = deps.getStrings().copyCodeLabel;
+            copyBtn.classList.remove('is-copied');
+          }, 1800);
+        };
+        copyBtn.addEventListener('mousedown', handleCopyMouseDown);
+        copyBtn.addEventListener('click', handleCopyClick);
+
+        header.append(select, copyBtn);
+
         const pre = document.createElement('pre');
         pre.className = 'markdown-code-pre';
         const code = document.createElement('code');
         pre.appendChild(code);
+        wrapper.append(header, pre);
 
         return {
-          dom: pre,
+          dom: wrapper,
           contentDOM: code,
           update(nextNode) {
             if (nextNode.type !== initialNode.type || isMermaidCodeBlock(nextNode)) {
               return false;
             }
+            currentCodeNode = nextNode;
+            syncSelectLanguage(nextNode.attrs.language);
+            if (!copyBtn.classList.contains('is-copied')) {
+              const latest = deps.getStrings();
+              copyBtn.textContent = latest.copyCodeLabel;
+              copyBtn.setAttribute('aria-label', latest.copyCodeAria);
+              copyBtn.title = latest.copyCodeAria;
+            }
             return true;
+          },
+          stopEvent(event) {
+            return Boolean(event.target instanceof Node && header.contains(event.target));
+          },
+          ignoreMutation(mutation: ViewMutationRecord) {
+            if (mutation.type === 'selection') {
+              return false;
+            }
+            return Boolean(header.contains(mutation.target));
+          },
+          destroy() {
+            if (copyResetTimer !== null) {
+              clearTimeout(copyResetTimer);
+              copyResetTimer = null;
+            }
+            select.removeEventListener('change', handleSelectChange);
+            copyBtn.removeEventListener('mousedown', handleCopyMouseDown);
+            copyBtn.removeEventListener('click', handleCopyClick);
           },
         };
       }

@@ -1,20 +1,40 @@
+import type { HeadingLevel } from '../../utils/codeLanguages';
+import type { ExtendedMarkdownInsertKind } from '../../utils/markdownOutline';
+import type { SearchOptions } from '../../utils/searchReplace';
+import type { WysiwygSearchSummary } from './searchPlugin';
+
 export interface WysiwygEditorHandle {
   focus: () => void;
-  applyHeading: (level: 1 | 2 | 3) => void;
+  applyHeading: (level: HeadingLevel) => void;
   applyBold: () => void;
   applyItalic: () => void;
   applyStrike: () => void;
+  applyInlineCode: () => void;
   applyLink: (placeholder: string) => void;
+  insertImage: (src: string, alt: string) => void;
   getSelectedText: () => string;
   insertLink: (label: string, href: string) => void;
   applyBulletList: () => void;
   applyOrderedList: () => void;
   applyTaskList: () => void;
   applyQuote: () => void;
-  applyCodeBlock: () => void;
+  applyCodeBlock: (language?: string) => void;
+  insertFootnote: (label: string, noteText: string) => void;
+  insertHorizontalRule: () => void;
   insertTable: (rows: number, cols: number) => void;
   insertMermaidBlock: (code: string) => void;
   insertText: (text: string) => void;
+  insertExtendedBlock: (
+    kind: ExtendedMarkdownInsertKind,
+    alertPlaceholder: string,
+    detailsSummary: string,
+    detailsBody: string
+  ) => void;
+  syncSearch: (query: string, options: SearchOptions, activeIndex?: number) => WysiwygSearchSummary;
+  jumpToSearchMatch: (index: number) => WysiwygSearchSummary;
+  replaceSearchMatch: (replacement: string) => boolean;
+  replaceAllSearchMatches: (replacement: string) => number;
+  scrollToHeading: (headingIndex: number) => void;
 }
 
 export interface WysiwygEditorProps {
@@ -22,7 +42,10 @@ export interface WysiwygEditorProps {
   onChange: (nextMarkdown: string) => void;
   onEditMermaid: (blockIndex: number, code: string) => void;
   onOpenNewMermaid?: () => void;
+  onOpenImageInsert?: () => void;
+  onOpenFootnoteInsert?: () => void;
   onOpenMarkdownLink?: (href: string) => void;
+  onSearchSummaryChange?: (summary: WysiwygSearchSummary) => void;
 }
 
 export type WysiwygMenuState =
@@ -51,6 +74,10 @@ export interface WysiwygEditorStrings {
   renderErrorTitle: string;
   blockAddTitle: string;
   blockDragTitle: string;
+  codeBlockLangAria: string;
+  copyCodeLabel: string;
+  copiedCodeLabel: string;
+  copyCodeAria: string;
 }
 
 export type WysiwygBlockAction = 'moveUp' | 'moveDown' | 'duplicate' | 'delete';

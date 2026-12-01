@@ -35,5 +35,8 @@ test('buildExportHtmlDocument produces standalone HTML with escaped title and em
   assert.match(html, /<html lang="ja">/);
   assert.match(html, /<title>仕様 &lt;v1&gt; &amp; &quot;メモ&quot;<\/title>/);
   assert.match(html, /<style>[\s\S]*\.mermaid-preview-card[\s\S]*@media print[\s\S]*<\/style>/);
+  assert.match(html, /\.markdown-alert/);
+  assert.match(html, /\.hljs-keyword/);
+  assert.match(html, /\.katex-html/);
   assert.match(html, /<article class="markdown-preview-body">[\s\S]*<h1>見出し<\/h1>/);
 });

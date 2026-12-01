@@ -5,28 +5,36 @@ export interface UseGlobalShortcutsOptions {
   mermaidModalOpen: boolean;
   settingsModalOpen: boolean;
   cloudBrowserMode: CloudBrowserMode | null;
+  regexAssistantOpen?: boolean;
   onCloseMermaidModal: () => void;
   onCloseSettingsModal: () => void;
   onCloseCloudBrowser: () => void;
+  onCloseRegexAssistant?: () => void;
   onNewFile: () => void;
   onOpenFile: () => Promise<void>;
   onPrint: () => Promise<void>;
   onSaveFile: () => Promise<void>;
   onSaveFileAs: () => Promise<void>;
+  onOpenFind?: () => void;
+  onOpenReplace?: () => void;
 }
 
 export function useGlobalShortcuts({
   mermaidModalOpen,
   settingsModalOpen,
   cloudBrowserMode,
+  regexAssistantOpen = false,
   onCloseMermaidModal,
   onCloseSettingsModal,
   onCloseCloudBrowser,
+  onCloseRegexAssistant,
   onNewFile,
   onOpenFile,
   onPrint,
   onSaveFile,
   onSaveFileAs,
+  onOpenFind,
+  onOpenReplace,
 }: UseGlobalShortcutsOptions): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -50,6 +58,14 @@ export function useGlobalShortcuts({
         if (event.key === 'Escape') {
           event.preventDefault();
           onCloseCloudBrowser();
+        }
+        return;
+      }
+
+      if (regexAssistantOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCloseRegexAssistant?.();
         }
         return;
       }
@@ -87,6 +103,12 @@ export function useGlobalShortcuts({
       } else if (key === 'p' && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         void onPrint();
+      } else if (key === 'f' && !event.shiftKey && !event.altKey && onOpenFind) {
+        event.preventDefault();
+        onOpenFind();
+      } else if (key === 'h' && !event.shiftKey && !event.altKey && onOpenReplace) {
+        event.preventDefault();
+        onOpenReplace();
       } else if (!event.shiftKey && (key === 'n' || (event.altKey && event.code === 'KeyN'))) {
         event.preventDefault();
         onNewFile();
@@ -102,12 +124,16 @@ export function useGlobalShortcuts({
     mermaidModalOpen,
     onCloseCloudBrowser,
     onCloseMermaidModal,
+    onCloseRegexAssistant,
     onCloseSettingsModal,
     onNewFile,
     onOpenFile,
+    onOpenFind,
+    onOpenReplace,
     onPrint,
     onSaveFile,
     onSaveFileAs,
+    regexAssistantOpen,
     settingsModalOpen,
   ]);
 }

@@ -5,13 +5,18 @@ import {
   createCodeBlockCommand,
   headingSchema,
   hrSchema,
+  imageSchema,
   listItemSchema,
   paragraphSchema,
   wrapInBlockquoteCommand,
   wrapInBulletListCommand,
   wrapInOrderedListCommand,
 } from '@milkdown/kit/preset/commonmark';
-import { insertTableCommand } from '@milkdown/kit/preset/gfm';
+import {
+  footnoteDefinitionSchema,
+  footnoteReferenceSchema,
+  insertTableCommand,
+} from '@milkdown/kit/preset/gfm';
 import { setBlockType } from '@milkdown/kit/prose/commands';
 import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
 import {
@@ -29,13 +34,18 @@ export type BlockInsertItemId =
   | 'heading1'
   | 'heading2'
   | 'heading3'
+  | 'heading4'
+  | 'heading5'
+  | 'heading6'
   | 'bulletList'
   | 'orderedList'
   | 'taskList'
   | 'table'
+  | 'image'
   | 'mermaid'
   | 'codeBlock'
   | 'blockquote'
+  | 'footnote'
   | 'divider';
 
 export type BlockInsertLabelKey = {
@@ -90,6 +100,24 @@ export const BLOCK_INSERT_ITEM_DEFS: readonly BlockInsertItemDef[] = [
     keywords: ['h3', 'heading', '見出し', 'みだし'],
   },
   {
+    id: 'heading4',
+    labelKey: 'blockItemHeading4',
+    shortcutHint: '####',
+    keywords: ['h4', 'heading', '見出し', 'みだし'],
+  },
+  {
+    id: 'heading5',
+    labelKey: 'blockItemHeading5',
+    shortcutHint: '#####',
+    keywords: ['h5', 'heading', '見出し', 'みだし'],
+  },
+  {
+    id: 'heading6',
+    labelKey: 'blockItemHeading6',
+    shortcutHint: '######',
+    keywords: ['h6', 'heading', '見出し', 'みだし'],
+  },
+  {
     id: 'bulletList',
     labelKey: 'blockItemBulletList',
     shortcutHint: '-',
@@ -114,6 +142,12 @@ export const BLOCK_INSERT_ITEM_DEFS: readonly BlockInsertItemDef[] = [
     keywords: ['table', 'grid', '表', 'テーブル', 'ひょう'],
   },
   {
+    id: 'image',
+    labelKey: 'blockItemImage',
+    shortcutHint: '![]()',
+    keywords: ['image', 'img', 'photo', 'picture', '画像', '写真', 'がぞう'],
+  },
+  {
     id: 'mermaid',
     labelKey: 'blockItemMermaid',
     shortcutHint: 'mermaid',
@@ -132,10 +166,16 @@ export const BLOCK_INSERT_ITEM_DEFS: readonly BlockInsertItemDef[] = [
     keywords: ['quote', 'blockquote', '引用', 'いんよう'],
   },
   {
+    id: 'footnote',
+    labelKey: 'blockItemFootnote',
+    shortcutHint: '[^1]',
+    keywords: ['footnote', 'note', 'ref', '脚注', '注釈', 'きゃくちゅう'],
+  },
+  {
     id: 'divider',
     labelKey: 'blockItemDivider',
     shortcutHint: '---',
-    keywords: ['hr', 'divider', 'line', 'separator', '区切り', '線', 'くぎり'],
+    keywords: ['hr', 'divider', 'horizontal', 'rule', 'line', 'separator', '区切り', '水平', '線', 'くぎり', 'すいへい'],
   },
 ];
 
@@ -400,6 +440,29 @@ function prepareTargetParagraph(
   view.dispatch(tr.scrollIntoView());
 }
 
+export interface BlockInsertCallbacks {
+  onOpenNewMermaid?: () => void;
+  onOpenImageInsert?: () => void;
+  onOpenFootnoteInsert?: () => void;
+}
+
+function getNextWysiwygFootnoteLabel(doc: ProseNode): string {
+  let max = 0;
+  doc.descendants((node) => {
+    if (
+      node.type.name === 'footnote_reference' ||
+      node.type.name === 'footnote_definition'
+    ) {
+      const n = Number(node.attrs.label);
+      if (Number.isInteger(n) && n > max) {
+        max = n;
+      }
+    }
+    return true;
+  });
+  return String(max + 1);
+}
+
 /**
  * 挿入メニューまたはスラッシュコマンドからブロックを挿入する。
  */
@@ -407,8 +470,13 @@ export function insertBlockFromMenu(
   ctx: Ctx,
   itemId: BlockInsertItemId,
   target: BlockInsertTarget,
-  onOpenNewMermaid?: () => void
+  callbacksOrMermaid?: (() => void) | BlockInsertCallbacks
 ): boolean {
+  const callbacks: BlockInsertCallbacks =
+    typeof callbacksOrMermaid === 'function'
+      ? { onOpenNewMermaid: callbacksOrMermaid }
+      : (callbacksOrMermaid ?? {});
+
   prepareTargetParagraph(ctx, target);
   const view = ctx.get(editorViewCtx);
   const paragraphType = paragraphSchema.type(ctx);
@@ -417,8 +485,19 @@ export function insertBlockFromMenu(
   switch (itemId) {
     case 'heading1':
     case 'heading2':
-    case 'heading3': {
-      const level = itemId === 'heading1' ? 1 : itemId === 'heading2' ? 2 : 3;
+    case 'heading3':
+    case 'heading4':
+    case 'heading5':
+    case 'heading6': {
+      const levelMap = {
+        heading1: 1,
+        heading2: 2,
+        heading3: 3,
+        heading4: 4,
+        heading5: 5,
+        heading6: 6,
+      } as const;
+      const level = levelMap[itemId];
       handled = setBlockType(headingSchema.type(ctx), { level })(
         view.state,
         view.dispatch
@@ -481,9 +560,40 @@ export function insertBlockFromMenu(
       handled = true;
       break;
     }
+    case 'image': {
+      if (callbacks.onOpenImageInsert) {
+        callbacks.onOpenImageInsert();
+        return true;
+      }
+      const imgNode = imageSchema.type(ctx).create({
+        src: 'https://example.com/image.png',
+        alt: 'image',
+        title: '',
+      });
+      view.dispatch(view.state.tr.replaceSelectionWith(imgNode).scrollIntoView());
+      handled = true;
+      break;
+    }
+    case 'footnote': {
+      if (callbacks.onOpenFootnoteInsert) {
+        callbacks.onOpenFootnoteInsert();
+        return true;
+      }
+      const label = getNextWysiwygFootnoteLabel(view.state.doc);
+      const refNode = footnoteReferenceSchema.type(ctx).create({ label });
+      const defNode = footnoteDefinitionSchema.type(ctx).create(
+        { label },
+        paragraphType.create(null, view.state.schema.text('note'))
+      );
+      let tr = view.state.tr.replaceSelectionWith(refNode);
+      tr = tr.insert(tr.doc.content.size, defNode);
+      view.dispatch(tr.scrollIntoView());
+      handled = true;
+      break;
+    }
     case 'mermaid': {
-      if (onOpenNewMermaid) {
-        onOpenNewMermaid();
+      if (callbacks.onOpenNewMermaid) {
+        callbacks.onOpenNewMermaid();
         return true;
       }
       const cbType = codeBlockSchema.type(ctx);

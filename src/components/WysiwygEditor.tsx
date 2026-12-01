@@ -20,7 +20,7 @@ import {
 } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { commonmark, linkSchema } from '@milkdown/kit/preset/commonmark';
-import { gfm } from '@milkdown/kit/preset/gfm';
+import { gfm, remarkGFMPlugin } from '@milkdown/kit/preset/gfm';
 import { block, type BlockProvider } from '@milkdown/kit/plugin/block';
 import { cursor, dropIndicatorConfig } from '@milkdown/kit/plugin/cursor';
 import { history } from '@milkdown/kit/plugin/history';
@@ -34,6 +34,7 @@ import {
   remarkTableCellBr,
   tableCellBreakRemarkHandler,
 } from '../utils/remarkTableCellBr';
+import { extendedMarkdownTextRemarkHandler } from '../utils/remarkExtendedMarkdown';
 import {
   BLOCK_INSERT_ITEM_DEFS,
   type BlockInsertItemId,
@@ -62,6 +63,12 @@ import {
   validateLinkHrefInput,
 } from './wysiwyg/linkUtils';
 import { createMermaidBlockViewPlugin } from './wysiwyg/mermaidNodeView';
+import {
+  createWysiwygSearchPlugin,
+  syncWysiwygSearch,
+  type WysiwygSearchSummary,
+} from './wysiwyg/searchPlugin';
+import type { SearchOptions } from '../utils/searchReplace';
 import {
   createBlockHandleViewFactory,
   createExitEmptyContainerOnBackspacePlugin,
@@ -216,7 +223,16 @@ function resolveTableOverlayFromSelection(
 
 const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
   function WysiwygEditor(
-    { value, onChange, onEditMermaid, onOpenNewMermaid, onOpenMarkdownLink },
+    {
+      value,
+      onChange,
+      onEditMermaid,
+      onOpenNewMermaid,
+      onOpenImageInsert,
+      onOpenFootnoteInsert,
+      onOpenMarkdownLink,
+      onSearchSummaryChange,
+    },
     ref
   ) {
     const { t } = useI18n();
@@ -261,8 +277,19 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     onEditMermaidRef.current = onEditMermaid;
     const onOpenNewMermaidRef = useRef(onOpenNewMermaid);
     onOpenNewMermaidRef.current = onOpenNewMermaid;
+    const onOpenImageInsertRef = useRef(onOpenImageInsert);
+    onOpenImageInsertRef.current = onOpenImageInsert;
+    const onOpenFootnoteInsertRef = useRef(onOpenFootnoteInsert);
+    onOpenFootnoteInsertRef.current = onOpenFootnoteInsert;
     const onOpenMarkdownLinkRef = useRef(onOpenMarkdownLink);
     onOpenMarkdownLinkRef.current = onOpenMarkdownLink;
+    const onSearchSummaryChangeRef = useRef(onSearchSummaryChange);
+    onSearchSummaryChangeRef.current = onSearchSummaryChange;
+    const pendingSearchRef = useRef<{
+      query: string;
+      options: SearchOptions;
+      activeIndex?: number;
+    } | null>(null);
 
     const stringsRef = useRef<WysiwygEditorStrings>({
       editLabel: t.editor.editDiagramLabel,
@@ -271,6 +298,10 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       renderErrorTitle: t.editor.renderErrorTitle,
       blockAddTitle: t.editor.blockAddTitle,
       blockDragTitle: t.editor.blockDragTitle,
+      codeBlockLangAria: t.editor.codeBlockLangAria,
+      copyCodeLabel: t.editor.codeCopyLabel,
+      copiedCodeLabel: t.editor.codeCopiedLabel,
+      copyCodeAria: t.editor.codeCopyAria,
     });
     stringsRef.current.editLabel = t.editor.editDiagramLabel;
     stringsRef.current.editTitle = t.editor.editDiagramTitle;
@@ -278,6 +309,10 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     stringsRef.current.renderErrorTitle = t.editor.renderErrorTitle;
     stringsRef.current.blockAddTitle = t.editor.blockAddTitle;
     stringsRef.current.blockDragTitle = t.editor.blockDragTitle;
+    stringsRef.current.codeBlockLangAria = t.editor.codeBlockLangAria;
+    stringsRef.current.copyCodeLabel = t.editor.codeCopyLabel;
+    stringsRef.current.copiedCodeLabel = t.editor.codeCopiedLabel;
+    stringsRef.current.copyCodeAria = t.editor.codeCopyAria;
 
     const resolvedInsertItems = useMemo<ResolvedBlockInsertItem[]>(
       () =>
@@ -521,7 +556,11 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       blockProviderRef.current?.hide();
 
       editor.action((ctx) => {
-        insertBlockFromMenu(ctx, itemId, target, onOpenNewMermaidRef.current);
+        insertBlockFromMenu(ctx, itemId, target, {
+          onOpenNewMermaid: onOpenNewMermaidRef.current,
+          onOpenImageInsert: onOpenImageInsertRef.current,
+          onOpenFootnoteInsert: onOpenFootnoteInsertRef.current,
+        });
       });
       flushCurrentMarkdown();
     };
@@ -793,6 +832,9 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       mountEl.addEventListener('mouseleave', handleMountMouseLeave);
 
       const exitEmptyContainerPlugin = createExitEmptyContainerOnBackspacePlugin();
+      const searchHighlightPlugin = createWysiwygSearchPlugin(
+        () => onSearchSummaryChangeRef.current
+      );
       const linkInteractionPlugin = createLinkInteractionPlugin({
         onOpenLinkEditor: () => openLinkEditorAtSelectionRef.current(),
         onAfterLinkMutated: () => {
@@ -807,11 +849,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .config((ctx) => {
           ctx.set(rootCtx, mountEl);
           ctx.set(defaultValueCtx, initMarkdown);
+          ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
           ctx.update(remarkStringifyOptionsCtx, (prev) => ({
             ...prev,
             handlers: {
               ...(prev?.handlers ?? {}),
               break: tableCellBreakRemarkHandler,
+              text: extendedMarkdownTextRemarkHandler,
             },
           }));
           ctx.set(dropIndicatorConfig.key, {
@@ -879,6 +923,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .use(tableInteractionPlugin)
         .use(linkInteractionPlugin)
         .use(exitEmptyContainerPlugin)
+        .use(searchHighlightPlugin)
         .use(mermaidBlockViewPlugin)
         .create()
         .then((editor) => {
@@ -894,6 +939,10 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
             suppressedDocRef.current = view.state.doc;
             syncTableCursorState(ctx);
           });
+          if (pendingSearchRef.current) {
+            const pending = pendingSearchRef.current;
+            syncWysiwygSearch(editor, pending.query, pending.options, pending.activeIndex);
+          }
         });
 
       const handleResize = (): void => {
@@ -990,6 +1039,8 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           readyRef,
           runWithFocus: (fn) => runWithFocusRef.current(fn),
           onOpenLinkEditor: () => openLinkEditorAtSelectionRef.current(),
+          flushCurrentMarkdown: () => flushCurrentMarkdown(),
+          pendingSearchRef,
         }),
       []
     );

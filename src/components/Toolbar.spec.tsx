@@ -22,19 +22,28 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof Toolbar>> 
     onExportHtml: vi.fn(),
     onExportPdf: vi.fn(),
     onPrint: vi.fn(),
+    findReplaceOpen: false,
+    onToggleFindReplace: vi.fn(),
     onOpenSettings: vi.fn(),
     onOpenHelp: vi.fn(),
+    outlineOpen: false,
+    onToggleOutline: vi.fn(),
     onHeading: vi.fn(),
     onBold: vi.fn(),
     onItalic: vi.fn(),
     onStrike: vi.fn(),
+    onInlineCode: vi.fn(),
     onLink: vi.fn(),
+    onInsertImage: vi.fn(),
     onInsertCloudLink: vi.fn(),
     onBulletList: vi.fn(),
     onOrderedList: vi.fn(),
     onTaskList: vi.fn(),
     onQuote: vi.fn(),
     onCodeBlock: vi.fn(),
+    onInsertFootnote: vi.fn(),
+    onHorizontalRule: vi.fn(),
+    onInsertExtended: vi.fn(),
     onInsertTable: vi.fn(),
     onOpenNewMermaid: vi.fn(),
     ...overrides,
@@ -96,6 +105,16 @@ describe('Toolbar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'クラウドファイルへのリンクを挿入' }));
     expect(props.onInsertCloudLink).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '水平区切り線 (---)' }));
+    expect(props.onHorizontalRule).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '検索・置換 (Ctrl+F / Ctrl+H)' }));
+    expect(props.onToggleFindReplace).toHaveBeenCalledTimes(1);
+
+    expect(
+      screen.queryByRole('button', { name: '表示言語を英語に切り替え (Switch to English)' })
+    ).not.toBeInTheDocument();
   });
 
   it('hides standalone cloud menu actions and cloud link button in embed mode while keeping Save and Export', () => {
@@ -111,5 +130,59 @@ describe('Toolbar', () => {
     expect(screen.queryByRole('menuitem', { name: 'クラウドから開く' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'クラウドに保存' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'クラウドに別名保存' })).not.toBeInTheDocument();
+  });
+
+  it('supports H4-H6 menu, inline code, image validation popover, code block language popover, and footnote popover', () => {
+    const props = renderToolbar({ currentMarkdown: '本文[^1]\n\n[^1]: 既存' });
+
+    fireEvent.click(screen.getByRole('button', { name: '見出し4〜6を選択' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '見出し5 (H5)' }));
+    expect(props.onHeading).toHaveBeenCalledWith(5);
+
+    fireEvent.click(screen.getByRole('button', { name: 'インラインコード (`code`)' }));
+    expect(props.onInlineCode).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '画像を挿入 (![alt](url))' }));
+    const srcInput = screen.getByLabelText('画像URL / パス');
+    fireEvent.change(srcInput, { target: { value: 'javascript:alert(1)' } });
+    fireEvent.click(screen.getByRole('button', { name: '挿入' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('安全でない画像URLスキームは指定できません。');
+
+    fireEvent.change(srcInput, { target: { value: 'https://example.com/chart.png' } });
+    fireEvent.change(screen.getByLabelText('代替テキスト (alt)'), { target: { value: '構成図' } });
+    fireEvent.click(screen.getByRole('button', { name: '挿入' }));
+    expect(props.onInsertImage).toHaveBeenCalledWith('https://example.com/chart.png', '構成図');
+
+    fireEvent.click(screen.getByRole('button', { name: 'コードブロック（言語指定）' }));
+    fireEvent.change(screen.getByLabelText('言語'), { target: { value: 'python' } });
+    fireEvent.click(screen.getByRole('button', { name: '挿入' }));
+    expect(props.onCodeBlock).toHaveBeenCalledWith('python');
+
+    fireEvent.click(screen.getByRole('button', { name: '脚注を挿入 ([^1])' }));
+    const labelInput = screen.getByLabelText('脚注ラベル') as HTMLInputElement;
+    expect(labelInput.value).toBe('2');
+    fireEvent.change(screen.getByLabelText('脚注の内容'), { target: { value: '新しい補足' } });
+    fireEvent.click(screen.getByRole('button', { name: '挿入' }));
+    expect(props.onInsertFootnote).toHaveBeenCalledWith('2', '新しい補足');
+  });
+
+  it('opens Extended Markdown menu to insert math/alert/details/toc/inline and toggles Outline panel', () => {
+    const props = renderToolbar();
+
+    fireEvent.click(screen.getByRole('button', { name: '見出しアウトラインを表示・非表示' }));
+    expect(props.onToggleOutline).toHaveBeenCalledTimes(1);
+
+    const extBtn = screen.getByRole('button', { name: '拡張Markdown記法を挿入' });
+    fireEvent.click(extBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: /インライン数式/ }));
+    expect(props.onInsertExtended).toHaveBeenCalledWith('inlineMath');
+
+    fireEvent.click(extBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: '補足アラート (NOTE)' }));
+    expect(props.onInsertExtended).toHaveBeenCalledWith('alertNote');
+
+    fireEvent.click(extBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: /目次を挿入/ }));
+    expect(props.onInsertExtended).toHaveBeenCalledWith('toc');
   });
 });

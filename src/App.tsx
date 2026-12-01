@@ -14,16 +14,21 @@ import { useMarkdownLinkNavigation } from './hooks/useMarkdownLinkNavigation';
 import { useI18n } from './i18n';
 import type { EmbedLoadDocumentMessage } from './utils/embedBridge';
 import { replaceMermaidBlock } from './utils/markdownMermaidBlocks';
+import type { HeadingLevel } from './utils/codeLanguages';
+import type { ExtendedMarkdownInsertKind } from './utils/markdownOutline';
+import { escapeRegexLiteral } from './utils/regex/builder';
+import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from './utils/searchReplace';
 
 const MermaidModal = lazy(() => import('./components/MermaidModal'));
 const SettingsModal = lazy(() => import('./components/SettingsModal'));
 const CloudBrowserModal = lazy(() => import('./components/CloudBrowserModal'));
+const RegexAssistantModal = lazy(() => import('./components/RegexAssistantModal'));
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
   const editorRef = useRef<MarkdownEditorHandle>(null);
-  const hostRequestSaveRef = useRef<() => void>(() => {});
-  const embedLoaderRef = useRef<(msg: EmbedLoadDocumentMessage) => void>(() => {});
+  const hostRequestSaveRef = useRef<() => void>(() => { });
+  const embedLoaderRef = useRef<(msg: EmbedLoadDocumentMessage) => void>(() => { });
   const initialEmbedConfig = useMemo(() => resolveRuntimeEmbedConfig(), []);
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -32,6 +37,18 @@ export default function App() {
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingBlockIndex, setEditingBlockIndex] = useState<number | null>(null);
   const [editingInitialCode, setEditingInitialCode] = useState('');
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [replaceExpanded, setReplaceExpanded] = useState(false);
+  const [findFocusTrigger, setFindFocusTrigger] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [searchOptions, setSearchOptions] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
+  const [regexAssistantOpen, setRegexAssistantOpen] = useState(false);
+  const [externalPopoverRequest, setExternalPopoverRequest] = useState<{
+    kind: 'image' | 'footnote';
+    seq: number;
+  } | null>(null);
 
   const {
     setTabsState,
@@ -189,19 +206,74 @@ export default function App() {
     () => setCloudBrowserMode(null),
     [setCloudBrowserMode]
   );
+  const handleCloseRegexAssistant = useCallback(() => setRegexAssistantOpen(false), []);
+
+  const openFindReplaceBar = useCallback(
+    (expandReplace: boolean): void => {
+      const selected = editorRef.current?.getSelectedText() ?? '';
+      if (selected && !selected.includes('\n')) {
+        setSearchQuery(searchOptions.useRegex ? escapeRegexLiteral(selected) : selected);
+      }
+      setFindReplaceOpen(true);
+      if (expandReplace) {
+        setReplaceExpanded(true);
+      }
+      setFindFocusTrigger((prev) => prev + 1);
+    },
+    [searchOptions.useRegex]
+  );
+
+  const handleOpenFind = useCallback(() => openFindReplaceBar(false), [openFindReplaceBar]);
+  const handleOpenReplace = useCallback(() => openFindReplaceBar(true), [openFindReplaceBar]);
+  const handleToggleFindReplace = useCallback(() => {
+    setFindReplaceOpen((prev) => {
+      if (prev) {
+        return false;
+      }
+      const selected = editorRef.current?.getSelectedText() ?? '';
+      if (selected && !selected.includes('\n')) {
+        setSearchQuery(searchOptions.useRegex ? escapeRegexLiteral(selected) : selected);
+      }
+      setFindFocusTrigger((n) => n + 1);
+      return true;
+    });
+  }, [searchOptions.useRegex]);
+  const handleToggleReplaceExpanded = useCallback(() => {
+    setReplaceExpanded((prev) => !prev);
+  }, []);
+  const handleCloseFindReplace = useCallback(() => setFindReplaceOpen(false), []);
+  const handleOpenRegexAssistant = useCallback(() => setRegexAssistantOpen(true), []);
+  const handleApplyRegexAssistant = useCallback(
+    (payload: { pattern: string; replacement: string; options: SearchOptions }) => {
+      setSearchQuery(payload.pattern);
+      setReplaceText(payload.replacement);
+      setSearchOptions(payload.options);
+      setFindReplaceOpen(true);
+      if (payload.replacement.length > 0) {
+        setReplaceExpanded(true);
+      }
+      setRegexAssistantOpen(false);
+      setFindFocusTrigger((n) => n + 1);
+    },
+    []
+  );
 
   useGlobalShortcuts({
     mermaidModalOpen,
     settingsModalOpen,
     cloudBrowserMode,
+    regexAssistantOpen,
     onCloseMermaidModal: handleCloseMermaidModal,
     onCloseSettingsModal: handleCloseSettingsModal,
     onCloseCloudBrowser: handleCloseCloudBrowser,
+    onCloseRegexAssistant: handleCloseRegexAssistant,
     onNewFile: handleNewTab,
     onOpenFile: handleOpenFile,
     onPrint: handlePrint,
     onSaveFile: handleSaveFile,
     onSaveFileAs: handleSaveFileAs,
+    onOpenFind: handleOpenFind,
+    onOpenReplace: handleOpenReplace,
   });
 
   useEffect(() => {
@@ -278,10 +350,10 @@ export default function App() {
           tabs: prev.tabs.map((tab) =>
             tab.id === targetTabId
               ? {
-                  ...tab,
-                  content: replaceMermaidBlock(tab.content, editingBlockIndex, generatedCode),
-                  isDirty: true,
-                }
+                ...tab,
+                content: replaceMermaidBlock(tab.content, editingBlockIndex, generatedCode),
+                isDirty: true,
+              }
               : tab
           ),
         }));
@@ -364,13 +436,18 @@ export default function App() {
   const handleStablePrint = useCallback(() => void toolbarActionsRef.current.handlePrint(), []);
   const handleStableOpenHelp = useCallback(() => toolbarActionsRef.current.handleOpenHelpGuide(), []);
   const handleStableHeading = useCallback(
-    (level: 1 | 2 | 3) => editorRef.current?.applyHeading(level),
+    (level: HeadingLevel) => editorRef.current?.applyHeading(level),
     []
   );
   const handleStableBold = useCallback(() => editorRef.current?.applyBold(), []);
   const handleStableItalic = useCallback(() => editorRef.current?.applyItalic(), []);
   const handleStableStrike = useCallback(() => editorRef.current?.applyStrike(), []);
+  const handleStableInlineCode = useCallback(() => editorRef.current?.applyInlineCode(), []);
   const handleStableLink = useCallback(() => editorRef.current?.applyLink(), []);
+  const handleStableInsertImage = useCallback(
+    (src: string, alt: string) => editorRef.current?.insertImage(src, alt),
+    []
+  );
   const handleStableInsertCloudLink = useCallback(
     () => toolbarActionsRef.current.handleOpenCloudLinkInserter(),
     []
@@ -379,7 +456,30 @@ export default function App() {
   const handleStableOrderedList = useCallback(() => editorRef.current?.applyOrderedList(), []);
   const handleStableTaskList = useCallback(() => editorRef.current?.applyTaskList(), []);
   const handleStableQuote = useCallback(() => editorRef.current?.applyQuote(), []);
-  const handleStableCodeBlock = useCallback(() => editorRef.current?.applyCodeBlock(), []);
+  const handleStableCodeBlock = useCallback(
+    (language?: string) => editorRef.current?.applyCodeBlock(language),
+    []
+  );
+  const handleStableInsertFootnote = useCallback(
+    (label: string, noteText: string) => editorRef.current?.insertFootnote(label, noteText),
+    []
+  );
+  const handleOpenImageInsert = useCallback(() => {
+    setExternalPopoverRequest((prev) => ({ kind: 'image', seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+  const handleOpenFootnoteInsert = useCallback(() => {
+    setExternalPopoverRequest((prev) => ({ kind: 'footnote', seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+  const handleToggleOutline = useCallback(() => setOutlineOpen((prev) => !prev), []);
+  const handleCloseOutline = useCallback(() => setOutlineOpen(false), []);
+  const handleStableInsertExtended = useCallback(
+    (kind: ExtendedMarkdownInsertKind) => editorRef.current?.insertExtendedSyntax(kind),
+    []
+  );
+  const handleStableHorizontalRule = useCallback(
+    () => editorRef.current?.insertHorizontalRule(),
+    []
+  );
   const handleStableInsertTable = useCallback(
     (rows: number, cols: number) => editorRef.current?.insertTable(rows, cols),
     []
@@ -402,6 +502,8 @@ export default function App() {
         switcherOpen={tabSwitcherOpen}
         editorMode={editorMode}
         isEmbedMode={isEmbedMode}
+        currentMarkdown={activeTab.content}
+        externalPopoverRequest={externalPopoverRequest}
         onToggleEditorMode={handleToggleEditorMode}
         onOpenTabSwitcher={handleToggleTabSwitcher}
         onNewFile={handleStableNewFile}
@@ -414,19 +516,28 @@ export default function App() {
         onExportHtml={handleStableExportHtml}
         onExportPdf={handleStableExportPdf}
         onPrint={handleStablePrint}
+        outlineOpen={outlineOpen}
+        onToggleOutline={handleToggleOutline}
+        findReplaceOpen={findReplaceOpen}
+        onToggleFindReplace={handleToggleFindReplace}
         onOpenSettings={handleOpenSettings}
         onOpenHelp={handleStableOpenHelp}
         onHeading={handleStableHeading}
         onBold={handleStableBold}
         onItalic={handleStableItalic}
         onStrike={handleStableStrike}
+        onInlineCode={handleStableInlineCode}
         onLink={handleStableLink}
+        onInsertImage={handleStableInsertImage}
         onInsertCloudLink={handleStableInsertCloudLink}
         onBulletList={handleStableBulletList}
         onOrderedList={handleStableOrderedList}
         onTaskList={handleStableTaskList}
         onQuote={handleStableQuote}
         onCodeBlock={handleStableCodeBlock}
+        onInsertFootnote={handleStableInsertFootnote}
+        onHorizontalRule={handleStableHorizontalRule}
+        onInsertExtended={handleStableInsertExtended}
         onInsertTable={handleStableInsertTable}
         onOpenNewMermaid={handleStableOpenNewMermaid}
       />
@@ -462,6 +573,8 @@ export default function App() {
           onChange={handleChangeText}
           onEditMermaid={handleEditMermaid}
           onOpenNewMermaid={handleOpenNewMermaid}
+          onOpenImageInsert={handleOpenImageInsert}
+          onOpenFootnoteInsert={handleOpenFootnoteInsert}
           onOpenMarkdownLink={handleStableMarkdownLink}
           isDocumentLink={isDocumentLink}
           editorMode={editorMode}
@@ -471,6 +584,21 @@ export default function App() {
           tabCount={tabs.length}
           isDirty={activeTab.isDirty}
           onOpenTabSwitcher={handleOpenTabSwitcher}
+          outlineOpen={outlineOpen}
+          onCloseOutline={handleCloseOutline}
+          findReplaceOpen={findReplaceOpen}
+          replaceExpanded={replaceExpanded}
+          findFocusTrigger={findFocusTrigger}
+          searchQuery={searchQuery}
+          replaceText={replaceText}
+          searchOptions={searchOptions}
+          onToggleReplaceExpanded={handleToggleReplaceExpanded}
+          onChangeSearchQuery={setSearchQuery}
+          onChangeReplaceText={setReplaceText}
+          onChangeSearchOptions={setSearchOptions}
+          onOpenRegexAssistant={handleOpenRegexAssistant}
+          onCloseFindReplace={handleCloseFindReplace}
+          onStatusMessage={setStatusMessage}
         />
       </main>
 
@@ -489,11 +617,12 @@ export default function App() {
         description={t.app.modalErrorDescription}
         reloadLabel={t.app.modalErrorReloadBtn}
         closeLabel={t.app.modalErrorCloseBtn}
-        resetKey={`${mermaidModalOpen ? 1 : 0}-${settingsModalOpen ? 1 : 0}-${cloudBrowserMode ?? 'none'}`}
+        resetKey={`${mermaidModalOpen ? 1 : 0}-${settingsModalOpen ? 1 : 0}-${cloudBrowserMode ?? 'none'}-${regexAssistantOpen ? 1 : 0}`}
         onClose={() => {
           setMermaidModalOpen(false);
           setSettingsModalOpen(false);
           setCloudBrowserMode(null);
+          setRegexAssistantOpen(false);
           setPendingLinkLabel('');
         }}
       >
@@ -540,6 +669,18 @@ export default function App() {
                 setCloudBrowserMode(null);
                 setPendingLinkLabel('');
               }}
+            />
+          )}
+
+          {regexAssistantOpen && (
+            <RegexAssistantModal
+              isOpen={regexAssistantOpen}
+              initialPattern={searchQuery}
+              initialReplacement={replaceText}
+              initialOptions={searchOptions}
+              documentText={activeTab.content}
+              onApply={handleApplyRegexAssistant}
+              onClose={handleCloseRegexAssistant}
             />
           )}
         </Suspense>

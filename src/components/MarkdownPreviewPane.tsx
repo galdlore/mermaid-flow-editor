@@ -6,27 +6,111 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Pencil } from 'lucide-react';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import rehypeHighlight from 'rehype-highlight';
+import 'katex/dist/katex.min.css';
+import { Check, Copy, Pencil } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { renderMermaidSvg } from '../utils/mermaidRender';
 import { remarkTableCellBr } from '../utils/remarkTableCellBr';
+import {
+  remarkExtendedInline,
+  remarkGithubAlerts,
+  remarkSafeDetails,
+  remarkTocAndHeadingIds,
+} from '../utils/remarkExtendedMarkdown';
 
-const REMARK_PLUGINS = [remarkGfm, remarkTableCellBr];
+type RemarkPlugins = ComponentProps<typeof ReactMarkdown>['remarkPlugins'];
+type RehypePlugins = ComponentProps<typeof ReactMarkdown>['rehypePlugins'];
+
+const REMARK_PLUGINS: RemarkPlugins = [
+  [remarkGfm, { singleTilde: false }],
+  remarkMath,
+  remarkTableCellBr,
+  remarkGithubAlerts,
+  remarkSafeDetails,
+  remarkExtendedInline,
+  remarkTocAndHeadingIds,
+];
+
+const REHYPE_PLUGINS: RehypePlugins = [
+  [rehypeKatex, { strict: 'ignore', throwOnError: false }],
+  [rehypeHighlight, { plainText: ['mermaid'], detect: false }],
+];
+
 let previewMermaidRenderSeq = 0;
 
-function isMermaidPreChild(children: ReactNode): boolean {
-  if (!isValidElement<{ className?: string }>(children)) {
-    return false;
+function extractReactText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
   }
-  return Boolean(
-    children.props.className && /language-mermaid\b/.test(children.props.className)
-  );
+  if (Array.isArray(node)) {
+    return node.map(extractReactText).join('');
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractReactText(node.props.children);
+  }
+  return '';
 }
+
+function getCodePreLanguage(children: ReactNode): string | null {
+  if (!isValidElement<{ className?: string }>(children)) {
+    return null;
+  }
+  const match = /language-([^\s]+)/.exec(children.props.className || '');
+  return match ? match[1] : null;
+}
+
+function isMermaidPreChild(children: ReactNode): boolean {
+  const lang = getCodePreLanguage(children);
+  return Boolean(lang && lang.toLowerCase() === 'mermaid');
+}
+
+const CodeCopyButton = memo(function CodeCopyButton({ code }: { code: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = (): void => {
+    void navigator.clipboard?.writeText?.(code);
+    setCopied(true);
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+    }
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setCopied(false);
+    }, 1800);
+  };
+
+  return (
+    <button
+      type="button"
+      className={`markdown-code-copy-btn ${copied ? 'is-copied' : ''}`}
+      onClick={handleCopy}
+      aria-label={t.editor.codeCopyAria}
+      title={t.editor.codeCopyAria}
+    >
+      {copied ? <Check size={12} /> : <Copy size={12} />}
+      <span>{copied ? t.editor.codeCopiedLabel : t.editor.codeCopyLabel}</span>
+    </button>
+  );
+});
 
 interface MermaidPreviewBlockProps {
   code: string;
@@ -199,6 +283,21 @@ export default function MarkdownPreviewPane({
                 return;
               }
               if (isHashAnchor) {
+                let targetId = rawHref.slice(1);
+                try {
+                  targetId = decodeURIComponent(targetId);
+                } catch {
+                  // 不正なエンコード時は生の文字列で一致要素を探す
+                }
+                if (targetId && previewBodyRef.current) {
+                  const targetEl = Array.from(
+                    previewBodyRef.current.querySelectorAll('[id]')
+                  ).find((el) => el.id === targetId);
+                  if (targetEl) {
+                    event.preventDefault();
+                    targetEl.scrollIntoView?.({ block: 'start' });
+                  }
+                }
                 return;
               }
               if (isInAppDocLink && onOpenMarkdownLinkRef.current) {
@@ -220,12 +319,22 @@ export default function MarkdownPreviewPane({
         if (isMermaidPreChild(children)) {
           return <div className="mermaid-pre-container">{children}</div>;
         }
-        return <pre className="markdown-code-pre">{children}</pre>;
+        const lang = getCodePreLanguage(children);
+        const rawCode = extractReactText(children).replace(/\n$/, '');
+        return (
+          <div className="markdown-code-block">
+            <div className="markdown-code-header">
+              {lang ? <span className="markdown-code-lang-badge">{lang}</span> : <span />}
+              <CodeCopyButton code={rawCode} />
+            </div>
+            <pre className="markdown-code-pre">{children}</pre>
+          </div>
+        );
       },
       code({ node, className, children, ...rest }) {
         const match = /language-(\w+)/.exec(className || '');
         if (match && match[1].toLowerCase() === 'mermaid') {
-          const codeText = String(children).replace(/\n$/, '');
+          const codeText = extractReactText(children).replace(/\n$/, '');
           const blockIndex = resolveBlockIndex(
             node?.position?.start.line,
             codeText
@@ -248,6 +357,7 @@ export default function MarkdownPreviewPane({
     }),
     [
       t.editor.openLinkedDocTitle,
+      previewBodyRef,
       resolveBlockIndex,
       handleEditMermaidStable,
       onRenderPendingChange,
@@ -261,6 +371,7 @@ export default function MarkdownPreviewPane({
         <div ref={previewBodyRef} className="markdown-preview-body">
           <ReactMarkdown
             remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={REHYPE_PLUGINS}
             components={markdownComponents}
           >
             {value}

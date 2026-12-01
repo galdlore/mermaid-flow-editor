@@ -58,7 +58,9 @@
   }
 
   .table-popover,
-  .file-menu-popover {
+  .file-menu-popover,
+  .heading-menu-popover,
+  .extended-menu-popover {
     position: fixed;
     top: 48px;
     left: 12px;
@@ -84,7 +86,8 @@
     grid-template-columns: 1fr;
   }
 
-  .wysiwyg-link-hint {
+  .wysiwyg-link-hint,
+  .split-shortcut-hint {
     display: none;
   }
 
@@ -166,6 +169,16 @@
     color: var(--accent-color);
     border-color: var(--accent-color);
     font-weight: 600;
+  }
+
+  .editor-workspace-body {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .outline-panel {
+    width: 100%;
+    max-height: 190px;
   }
 
   .editor-split-pane,
@@ -261,6 +274,9 @@
   .modal-backdrop,
   .editor-pane-right .pane-header,
   .mermaid-edit-float-btn,
+  .markdown-code-copy-btn,
+  .wysiwyg-code-copy-btn,
+  .outline-panel,
   .wysiwyg-block-handle,
   .wysiwyg-block-menu,
   .milkdown-drop-indicator,
@@ -276,6 +292,7 @@
   .app-shell,
   .app-main,
   .editor-workspace-root,
+  .editor-workspace-body,
   .editor-split-pane,
   .editor-split-pane[data-editor-mode],
   .editor-split-pane[data-mobile-active] {

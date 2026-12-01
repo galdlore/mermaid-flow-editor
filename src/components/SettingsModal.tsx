@@ -50,7 +50,7 @@ export default function SettingsModal({
   onSaveSettings,
   onClose,
 }: SettingsModalProps) {
-  const { t } = useI18n();
+  const { lang, setLang, t } = useI18n();
   const [draftSettings, setDraftSettings] = useState<RemoteSaveSettings>(remoteSettings);
   const [draftCredentials, setDraftCredentials] = useState<RemoteCredentials>(remoteCredentials);
   const [passphrase, setPassphrase] = useState('');
@@ -251,6 +251,20 @@ export default function SettingsModal({
           <div className="settings-modal-body">
             <section className="settings-section">
               <h3 className="settings-section-title">{t.settings.generalSectionTitle}</h3>
+              <label className="settings-field">
+                <span className="settings-field-label">{t.settings.languageField}</span>
+                <select
+                  className="settings-input"
+                  value={lang}
+                  onChange={(event) =>
+                    setLang(event.target.value === 'en' ? 'en' : 'ja')
+                  }
+                >
+                  <option value="ja">{t.settings.languageOptions.ja}</option>
+                  <option value="en">{t.settings.languageOptions.en}</option>
+                </select>
+                <span className="settings-field-hint">{t.settings.languageHint}</span>
+              </label>
               <label className="settings-field">
                 <span className="settings-field-label">{t.settings.tabSizeField}</span>
                 <select

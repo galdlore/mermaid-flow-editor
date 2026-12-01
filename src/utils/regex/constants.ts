@@ -1,0 +1,10 @@
+export const MAX_MATCHES = 500;
+export const DEFAULT_WORKER_TIMEOUT_MS = 500;
+export const TEST_DEBOUNCE_MS = 80;
+export const MAX_EXPLAIN_DEPTH = 5;
+export const EXPLAIN_INDENT_PX = 14;
+export const MAX_CAPTURE_GROUPS_PREVIEW = 5;
+export const DEFAULT_EXACT_COUNT = 2;
+export const DEFAULT_RANGE_MIN = 1;
+export const DEFAULT_RANGE_MAX = 5;
+export const ECMA_VERSION = 2025;

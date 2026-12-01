@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import MarkdownEditor, { type MarkdownEditorHandle } from './MarkdownEditor';
 import { renderMermaidSvg } from '../utils/mermaidRender';
+import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from '../utils/searchReplace';
 
 vi.mock('./WysiwygEditor', () => ({
   default: forwardRef<HTMLDivElement>((_props, ref) => (
@@ -17,17 +18,24 @@ vi.mock('../utils/mermaidRender', () => ({
 
 function ControlledSplitEditor({
   initialValue,
+  editorRef,
   onOpenMarkdownLink,
   isDocumentLink,
+  outlineOpen = false,
+  onCloseOutline,
 }: {
   initialValue: string;
+  editorRef?: React.RefObject<MarkdownEditorHandle>;
   onOpenMarkdownLink?: (href: string) => void;
   isDocumentLink?: (href: string) => boolean;
+  outlineOpen?: boolean;
+  onCloseOutline?: () => void;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
     <I18nProvider>
       <MarkdownEditor
+        ref={editorRef}
         value={value}
         onChange={setValue}
         onEditMermaid={vi.fn()}
@@ -36,6 +44,8 @@ function ControlledSplitEditor({
         editorMode="split"
         onChangeEditorMode={vi.fn()}
         tabSize={2}
+        outlineOpen={outlineOpen}
+        onCloseOutline={onCloseOutline}
       />
     </I18nProvider>
   );
@@ -112,7 +122,7 @@ describe('MarkdownEditor split mode keyboard editing', () => {
     const exportedHtml =
       (await editorRef.current?.getExportablePreviewHtmlAsync()) ?? '';
 
-    expect(exportedHtml).toContain('<h1>タイトル</h1>');
+    expect(exportedHtml).toContain('<h1 id="タイトル">タイトル</h1>');
     expect(exportedHtml).toContain('<svg></svg>');
     expect(exportedHtml).not.toContain('mermaid-edit-float-btn');
     expect(document.querySelector('.editor-pane-right')).toBeNull();
@@ -157,5 +167,243 @@ describe('MarkdownEditor split mode keyboard editing', () => {
     expect(cells[0].textContent).toBe('line1\nline2');
     expect(previewBody.querySelector('script')).toBeNull();
     expect(cells[1].textContent).toContain('<script>alert(1)</script>');
+  });
+
+  it('inserts horizontal rule with blank line separation in split mode to avoid Setext headings', async () => {
+    const editorRef = createRef<MarkdownEditorHandle>();
+    render(<ControlledSplitEditor initialValue="段落テキスト" editorRef={editorRef} />);
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    const endPos = '段落テキスト'.length;
+    textarea.setSelectionRange(endPos, endPos);
+    act(() => {
+      editorRef.current?.insertHorizontalRule();
+    });
+
+    expect(textarea.value).toBe('段落テキスト\n\n---\n\n');
+
+    await waitFor(() => {
+      const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+      expect(previewBody.querySelector('hr')).not.toBeNull();
+      expect(previewBody.querySelector('h2')).toBeNull();
+    });
+  });
+
+  it('finds and replaces with regex capture groups in split mode', () => {
+    function SplitFindReplaceHarness() {
+      const [value, setValue] = useState('[Guide](./guide.md) and [Spec](./spec.md)');
+      const [query, setQuery] = useState('\\[([^\\]]+)\\]\\(([^)]+)\\)');
+      const [replaceText, setReplaceText] = useState('$1 -> $2');
+      const [options, setOptions] = useState<SearchOptions>({
+        ...DEFAULT_SEARCH_OPTIONS,
+        useRegex: true,
+      });
+
+      return (
+        <I18nProvider>
+          <MarkdownEditor
+            value={value}
+            onChange={setValue}
+            onEditMermaid={vi.fn()}
+            editorMode="split"
+            onChangeEditorMode={vi.fn()}
+            tabSize={2}
+            findReplaceOpen
+            replaceExpanded
+            searchQuery={query}
+            replaceText={replaceText}
+            searchOptions={options}
+            onChangeSearchQuery={setQuery}
+            onChangeReplaceText={setReplaceText}
+            onChangeSearchOptions={setOptions}
+          />
+        </I18nProvider>
+      );
+    }
+
+    render(<SplitFindReplaceHarness />);
+
+    expect(screen.getByText('1 / 2 件')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'すべて置換' }));
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('Guide -> ./guide.md and Spec -> ./spec.md');
+  });
+
+  it('supports H4-H6, inline code, image, code block language badge, and footnotes in split mode', async () => {
+    const editorRef = createRef<MarkdownEditorHandle>();
+    render(<ControlledSplitEditor initialValue="" editorRef={editorRef} />);
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    act(() => {
+      editorRef.current?.applyHeading(4);
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.insertAtCursor('見出し4\n\n');
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.applyInlineCode();
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.insertAtCursor('\n\n');
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.insertImage('./img.png', '図');
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.applyCodeBlock('typescript');
+    });
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.insertFootnote('1', '脚注の説明');
+    });
+
+    expect(textarea.value).toContain('#### 見出し4');
+    expect(textarea.value).toContain('`code`');
+    expect(textarea.value).toContain('![図](./img.png)');
+    expect(textarea.value).toContain('```typescript');
+    expect(textarea.value).toContain('[^1]');
+    expect(textarea.value).toContain('[^1]: 脚注の説明');
+
+    await waitFor(() => {
+      const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+      expect(previewBody.querySelector('h4')).not.toBeNull();
+      expect(previewBody.querySelector('.markdown-code-lang-badge')?.textContent).toBe(
+        'typescript'
+      );
+      expect(previewBody.querySelector('img')?.getAttribute('src')).toBe('./img.png');
+      expect(previewBody.querySelector('section.footnotes')).not.toBeNull();
+    });
+  });
+
+  it('supports formatting shortcuts (Ctrl+B/I/E/K/Shift+X) with toggle unwrap and table helpers in split mode', () => {
+    render(<ControlledSplitEditor initialValue={'word\n\n| Col1 | Col2 |\n| --- | --- |\n| a | b |'} />);
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    textarea.setSelectionRange(0, 4);
+    fireEvent.keyDown(textarea, { key: 'b', ctrlKey: true });
+    expect(textarea.value.startsWith('**word**')).toBe(true);
+
+    textarea.setSelectionRange(2, 6);
+    fireEvent.keyDown(textarea, { key: 'b', ctrlKey: true });
+    expect(textarea.value.startsWith('word')).toBe(true);
+
+    textarea.setSelectionRange(0, 4);
+    fireEvent.keyDown(textarea, { key: 'e', ctrlKey: true });
+    expect(textarea.value.startsWith('`word`')).toBe(true);
+
+    const col2Pos = textarea.value.indexOf('Col2');
+    textarea.setSelectionRange(col2Pos, col2Pos);
+    fireEvent.select(textarea);
+
+    const centerBtn = screen.getByRole('button', { name: '現在の列を中央揃え' });
+    fireEvent.click(centerBtn);
+    expect(textarea.value).toContain('| --- | :---: |');
+
+    const updatedCol2Pos = textarea.value.indexOf('Col2');
+    textarea.setSelectionRange(updatedCol2Pos, updatedCol2Pos);
+    const addRowBtn = screen.getByRole('button', { name: '+ 行' });
+    fireEvent.click(addRowBtn);
+    expect(textarea.value).toContain('|  |  |\n| a | b |');
+  });
+
+  it('renders extended Markdown in preview, strips copy button on export, and navigates headings via OutlinePanel', async () => {
+    const editorRef = createRef<MarkdownEditorHandle>();
+    const onCloseOutline = vi.fn();
+    const md = [
+      '[TOC]',
+      '',
+      '# 第1章',
+      '',
+      '数式 $a^2 + b^2 = c^2$ と ==ハイライト== と H~2~O',
+      '',
+      '> [!NOTE]',
+      '> 補足メッセージ',
+      '',
+      '<details>',
+      '<summary>詳細</summary>',
+      '',
+      '隠しテキスト',
+      '',
+      '</details>',
+      '',
+      '```ts',
+      'const greeting = "hello";',
+      '```',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '  A-->B',
+      '```',
+    ].join('\n');
+
+    render(
+      <ControlledSplitEditor
+        initialValue={md}
+        editorRef={editorRef}
+        outlineOpen
+        onCloseOutline={onCloseOutline}
+      />
+    );
+
+    await waitFor(() => {
+      const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+      expect(previewBody.querySelector('.katex')).not.toBeNull();
+      expect(previewBody.querySelector('.markdown-alert-note')).not.toBeNull();
+      expect(previewBody.querySelector('details.markdown-details > summary')?.textContent).toBe(
+        '詳細'
+      );
+      expect(previewBody.querySelector('mark.markdown-highlight')?.textContent).toBe('ハイライト');
+      expect(previewBody.querySelector('sub')?.textContent).toBe('2');
+      expect(
+        previewBody.querySelector(`nav.markdown-toc a[href="#${encodeURIComponent('第1章')}"]`)
+      ).not.toBeNull();
+      expect(previewBody.querySelector('.hljs-keyword')?.textContent).toBe('const');
+      expect(previewBody.querySelector('.markdown-code-copy-btn')).not.toBeNull();
+      expect(previewBody.querySelector('[data-mermaid-block="true"] svg')).not.toBeNull();
+    });
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const copyBtn = document.querySelector('.markdown-code-copy-btn') as HTMLButtonElement;
+    fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledWith('const greeting = "hello";');
+    expect(copyBtn.textContent).toContain('コピー済み');
+
+    const exported = editorRef.current?.getExportablePreviewHtml() ?? '';
+    expect(exported).not.toContain('markdown-code-copy-btn');
+    expect(exported).toContain('markdown-alert-note');
+
+    const outlineBtn = screen.getByRole('button', { name: /第1章/ });
+    fireEvent.click(outlineBtn);
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('# 第1章');
+
+    act(() => {
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+      editorRef.current?.insertExtendedSyntax('alertTip');
+    });
+    expect(textarea.value).toContain('> [!TIP]');
   });
 });
