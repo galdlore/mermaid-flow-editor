@@ -194,6 +194,7 @@ export default function App() {
     requestEmbedOpenLink,
     openOrFocusTab,
     t,
+    lang,
     onStatusMessage: setStatusMessage,
   });
 

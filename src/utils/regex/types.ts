@@ -1,3 +1,5 @@
+export type RegexLanguage = 'ja' | 'en';
+
 export type CaseMatchMode = 'partial' | 'full';
 
 export type QuantifierKind = '1' | '0+' | '1+' | '0-1' | 'exact' | 'range';

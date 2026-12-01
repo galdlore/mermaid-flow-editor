@@ -215,6 +215,9 @@ function transformDetailsInChildren(nodes: MdastNode[]): MdastNode[] {
     if (current.type === 'html' && typeof current.value === 'string') {
       const singleNode = parseSingleBlockDetails(current.value);
       if (singleNode) {
+        if (current.position) {
+          singleNode.position = current.position;
+        }
         result.push(singleNode);
         continue;
       }
@@ -259,7 +262,15 @@ function transformDetailsInChildren(nodes: MdastNode[]): MdastNode[] {
           }
 
           const transformedInner = transformDetailsInChildren(innerNodes);
-          result.push(buildSafeDetailsNode(isOpen, summaryText || 'Details', transformedInner));
+          const detailsNode = buildSafeDetailsNode(
+            isOpen,
+            summaryText || 'Details',
+            transformedInner
+          );
+          if (current.position) {
+            detailsNode.position = current.position;
+          }
+          result.push(detailsNode);
           i = closeIdx;
           continue;
         }
@@ -585,4 +596,63 @@ export function extendedMarkdownTextRemarkHandler(
   return restoreSingleTildeEscapes(
     state.safe(val, { before: info.before, after: info.after })
   );
+}
+
+interface HastNodeLike {
+  type?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  position?: { start?: { line?: number } };
+  children?: HastNodeLike[];
+}
+
+const SOURCE_LINE_TAGS = new Set([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'pre',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'table',
+  'tr',
+  'hr',
+  'div',
+  'details',
+]);
+
+function applySourceLineToHast(node: HastNodeLike): void {
+  if (
+    node.type === 'element' &&
+    typeof node.tagName === 'string' &&
+    SOURCE_LINE_TAGS.has(node.tagName)
+  ) {
+    const startLine = node.position?.start?.line;
+    if (typeof startLine === 'number' && startLine >= 1) {
+      if (!node.properties) {
+        node.properties = {};
+      }
+      if (node.properties['data-source-line'] === undefined) {
+        node.properties['data-source-line'] = startLine;
+      }
+    }
+  }
+
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      applySourceLineToHast(child);
+    }
+  }
+}
+
+/** プレビューのブロック要素へ元Markdownの開始行番号 (`data-source-line`) を付与する */
+export function rehypeSourceLine() {
+  return (tree: HastNodeLike): void => {
+    applySourceLineToHast(tree);
+  };
 }

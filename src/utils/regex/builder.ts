@@ -1,4 +1,4 @@
-import type { BlockKind, BuilderBlock, QuantifierKind } from './types';
+import type { BlockKind, BuilderBlock, QuantifierKind, RegexLanguage } from './types';
 
 const META_CHARS = /[.*+?^${}()|[\]\\]/g;
 const GROUP_NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -27,6 +27,34 @@ export const BLOCK_LABELS: Record<BlockKind, string> = {
   raw: '自由入力',
 };
 
+export const BLOCK_LABELS_EN: Record<BlockKind, string> = {
+  anchor_start: 'Line / String Start (^)',
+  anchor_end: 'Line / String End ($)',
+  word_boundary: 'Word Boundary (\\b)',
+  non_word_boundary: 'Non-word Boundary (\\B)',
+  literal: 'Literal Text',
+  alnum: 'Alphanumeric [A-Za-z0-9]',
+  alnum_hyphen: 'Alphanumeric + Hyphen [A-Za-z0-9-]',
+  alpha: 'Letters [A-Za-z]',
+  digit: 'Digit \\d',
+  whitespace: 'Whitespace \\s',
+  any: 'Any Character .',
+  hiragana: 'Hiragana [ぁ-ん]',
+  katakana: 'Katakana [ァ-ヶー]',
+  custom_class: 'Custom Character Class',
+  or_choices: 'Choices (a|b)',
+  capture_group: 'Capture Group',
+  lookahead_pos: 'Positive Lookahead (?=...)',
+  lookahead_neg: 'Negative Lookahead (?!...)',
+  lookbehind_pos: 'Positive Lookbehind (?<=...)',
+  lookbehind_neg: 'Negative Lookbehind (?<!...)',
+  raw: 'Raw Expression',
+};
+
+export function getBlockLabels(lang: RegexLanguage): Record<BlockKind, string> {
+  return lang === 'en' ? BLOCK_LABELS_EN : BLOCK_LABELS;
+}
+
 export const BLOCK_VALUE_PLACEHOLDERS: Partial<Record<BlockKind, string>> = {
   literal: '例: ERROR:',
   custom_class: '例: A-Z0-9_-',
@@ -38,6 +66,24 @@ export const BLOCK_VALUE_PLACEHOLDERS: Partial<Record<BlockKind, string>> = {
   lookbehind_neg: String.raw`直前にない正規表現 例: WARN:\s`,
   raw: String.raw`例: [a-f0-9]{8}`,
 };
+
+export const BLOCK_VALUE_PLACEHOLDERS_EN: Partial<Record<BlockKind, string>> = {
+  literal: 'e.g. ERROR:',
+  custom_class: 'e.g. A-Z0-9_-',
+  or_choices: 'Comma or newline separated, e.g. jpg, png, webp',
+  capture_group: String.raw`e.g. \d{4}-\d{2}-\d{2}`,
+  lookahead_pos: 'Must be followed by, e.g. px',
+  lookahead_neg: 'Must NOT be followed by, e.g. _test',
+  lookbehind_pos: String.raw`Must be preceded by, e.g. ERROR:\s`,
+  lookbehind_neg: String.raw`Must NOT be preceded by, e.g. WARN:\s`,
+  raw: String.raw`e.g. [a-f0-9]{8}`,
+};
+
+export function getBlockValuePlaceholders(
+  lang: RegexLanguage
+): Partial<Record<BlockKind, string>> {
+  return lang === 'en' ? BLOCK_VALUE_PLACEHOLDERS_EN : BLOCK_VALUE_PLACEHOLDERS;
+}
 
 export function needValueInput(kind: BlockKind): boolean {
   return (

@@ -8,6 +8,7 @@ export interface DocumentTab {
   remoteFileName?: string | null;
   remoteUrl?: string | null;
   isGuide?: boolean;
+  guidePageId?: string | null;
   embedFileId?: string | null;
   embedReadOnly?: boolean;
 }
@@ -89,9 +90,13 @@ export function formatDuplicateFileName(fileName: string, suffixNumber: number):
 
 /** 開いている全タブに対して重複しない表示タイトルを計算する */
 export function computeTabDisplayTitles(
-  tabs: readonly Pick<DocumentTab, 'id' | 'filePath' | 'isGuide' | 'remoteFileName' | 'remoteUrl'>[],
+  tabs: readonly Pick<
+    DocumentTab,
+    'id' | 'filePath' | 'isGuide' | 'guidePageId' | 'remoteFileName' | 'remoteUrl'
+  >[],
   untitledFileName: string,
-  guideFileName?: string
+  guideFileName?: string,
+  resolveGuideFileName?: (guidePageId: string) => string
 ): Record<string, string> {
   const result: Record<string, string> = {};
   const usedTitles = new Set<string>();
@@ -100,8 +105,10 @@ export function computeTabDisplayTitles(
     let baseName: string;
     if (tab.filePath) {
       baseName = getTabBaseFileName(tab.filePath, untitledFileName);
-    } else if (tab.isGuide && guideFileName) {
-      baseName = guideFileName;
+    } else if (tab.isGuide && (resolveGuideFileName || guideFileName)) {
+      baseName = resolveGuideFileName
+        ? resolveGuideFileName(tab.guidePageId || 'index')
+        : (guideFileName as string);
     } else if (tab.remoteFileName) {
       baseName = getTabBaseFileName(tab.remoteFileName, untitledFileName);
     } else if (tab.remoteUrl) {
@@ -165,6 +172,9 @@ export function loadPersistedTabsState(
               item.remoteUrl === null ||
               typeof item.remoteUrl === 'string') &&
             (item.isGuide === undefined || typeof item.isGuide === 'boolean') &&
+            (item.guidePageId === undefined ||
+              item.guidePageId === null ||
+              typeof item.guidePageId === 'string') &&
             (item.embedFileId === undefined ||
               item.embedFileId === null ||
               typeof item.embedFileId === 'string') &&
@@ -211,6 +221,7 @@ export function loadPersistedTabsState(
         content: defaultSampleText,
         isDirty: false,
         isGuide: true,
+        guidePageId: 'index',
       },
     ],
   };

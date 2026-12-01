@@ -49,7 +49,9 @@ import {
 } from '../utils/wysiwygBlockActions';
 import WysiwygBlockMenus from './wysiwyg/WysiwygBlockMenus';
 import WysiwygLinkPopover from './wysiwyg/WysiwygLinkPopover';
-import WysiwygTableControls from './wysiwyg/WysiwygTableControls';
+import WysiwygTableControls, {
+  isPointInsideTableOverlayZone,
+} from './wysiwyg/WysiwygTableControls';
 import {
   createWysiwygImperativeHandle,
   handleWysiwygContainerClick,
@@ -1277,6 +1279,15 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           const nextOverlay = resolveTableOverlayFromCellDom(view, stageEl, cellEl);
           if (nextOverlay) {
             setTableOverlay(nextOverlay);
+            return;
+          }
+        }
+        const currentOverlay = tableOverlayRef.current;
+        if (currentOverlay) {
+          const stageRect = stageEl.getBoundingClientRect();
+          const pointerX = event.clientX - stageRect.left;
+          const pointerY = event.clientY - stageRect.top;
+          if (isPointInsideTableOverlayZone(pointerX, pointerY, currentOverlay)) {
             return;
           }
         }

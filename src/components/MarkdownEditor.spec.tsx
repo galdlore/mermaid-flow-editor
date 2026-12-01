@@ -1,6 +1,6 @@
 import { createRef, forwardRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import MarkdownEditor, { type MarkdownEditorHandle } from './MarkdownEditor';
 import { renderMermaidSvg } from '../utils/mermaidRender';
@@ -405,5 +405,153 @@ describe('MarkdownEditor split mode keyboard editing', () => {
       editorRef.current?.insertExtendedSyntax('alertTip');
     });
     expect(textarea.value).toContain('> [!TIP]');
+  });
+});
+
+describe('MarkdownEditor split mode scroll synchronization', () => {
+  afterEach(() => {
+    localStorage.removeItem('mermaid_editor_split_scroll_sync');
+  });
+
+  it('annotates preview blocks with data-source-line and strips them on HTML export', async () => {
+    const editorRef = createRef<MarkdownEditorHandle>();
+    const md = [
+      '# 見出し1',
+      '',
+      '本文パラグラフ',
+      '',
+      '```ts',
+      'const x = 1;',
+      '```',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '  A-->B',
+      '```',
+    ].join('\n');
+
+    render(<ControlledSplitEditor initialValue={md} editorRef={editorRef} />);
+
+    await waitFor(() => {
+      const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+      expect(previewBody.querySelector('h1[data-source-line="1"]')).not.toBeNull();
+      expect(previewBody.querySelector('p[data-source-line="3"]')).not.toBeNull();
+      expect(
+        previewBody.querySelector('.markdown-code-block[data-source-line="5"]')
+      ).not.toBeNull();
+      expect(
+        previewBody.querySelector('.mermaid-pre-container[data-source-line="9"]')
+      ).not.toBeNull();
+    });
+
+    const exported = editorRef.current?.getExportablePreviewHtml() ?? '';
+    expect(exported).not.toContain('data-source-line');
+  });
+
+  it('syncs scroll positions bidirectionally by source-line anchors and allows toggling sync off', async () => {
+    localStorage.removeItem('mermaid_editor_split_scroll_sync');
+    const md = [
+      '# Top Section',
+      '',
+      'Line 3',
+      'Line 4',
+      '',
+      '## Mermaid Anchor',
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '  A-->B',
+      '```',
+      '',
+      '## After Mermaid',
+      '',
+      'Tail text 1',
+      'Tail text 2',
+    ].join('\n');
+
+    render(<ControlledSplitEditor initialValue={md} />);
+
+    const syncToggle = screen.getByRole('button', { name: 'スクロール同期' });
+    expect(syncToggle).toHaveAttribute('aria-pressed', 'true');
+
+    await waitFor(() => {
+      const previewBody = document.querySelector('.markdown-preview-body') as HTMLElement;
+      expect(previewBody.querySelector('h2[data-source-line="13"]')).not.toBeNull();
+    });
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+    const previewScroll = document.querySelector('.markdown-preview-scroll') as HTMLDivElement;
+    const afterMermaidHeading = document.querySelector(
+      'h2[data-source-line="13"]'
+    ) as HTMLElement;
+
+    // Left pane: 16 lines -> set contentHeight=320 (20px/line), clientHeight=100, scrollHeight=352 => leftMax=252
+    // Right pane: clientHeight=200, scrollHeight=1200 => rightMax=1000, paddingTop=0
+    Object.defineProperty(textarea, 'clientHeight', { value: 100, configurable: true });
+    Object.defineProperty(textarea, 'clientWidth', { value: 0, configurable: true });
+    Object.defineProperty(textarea, 'scrollHeight', { value: 352, configurable: true });
+    Object.defineProperty(previewScroll, 'clientHeight', { value: 200, configurable: true });
+    Object.defineProperty(previewScroll, 'scrollHeight', { value: 1200, configurable: true });
+
+    const makeRect = (top: number, height = 40): DOMRect =>
+      ({
+        top,
+        left: 0,
+        width: 400,
+        height,
+        right: 400,
+        bottom: top + height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    vi.spyOn(previewScroll, 'getBoundingClientRect').mockReturnValue(makeRect(0, 200));
+    vi.spyOn(afterMermaidHeading, 'getBoundingClientRect').mockImplementation(() =>
+      makeRect(800 - previewScroll.scrollTop, 30)
+    );
+    const originalGetComputedStyle = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+      if (el === previewScroll) {
+        return { paddingTop: '0px' } as CSSStyleDeclaration;
+      }
+      if (el === textarea) {
+        return {
+          paddingTop: '16px',
+          paddingBottom: '16px',
+          paddingLeft: '16px',
+          paddingRight: '16px',
+          fontSize: '14px',
+        } as CSSStyleDeclaration;
+      }
+      return originalGetComputedStyle(el);
+    });
+
+    // Line 13 leftY = 12 * 20 = 240, rightY = 800
+    // Scrolling left pane to 240 should sync right pane to ~800 (not naive ratio 240/252 * 1000 = 952)
+    fireEvent.wheel(textarea);
+    textarea.scrollTop = 240;
+    fireEvent.scroll(textarea);
+    expect(Math.round(previewScroll.scrollTop)).toBe(800);
+
+    // Hand off interaction to preview pane and scroll right back to 400 -> left maps halfway between (0,0) and (240,800) => 120
+    fireEvent.wheel(previewScroll);
+    previewScroll.scrollTop = 400;
+    fireEvent.scroll(previewScroll);
+    expect(Math.round(textarea.scrollTop)).toBe(120);
+
+    // Disable sync via header toggle -> further scrolls do not move the other pane
+    fireEvent.click(syncToggle);
+    expect(syncToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(localStorage.getItem('mermaid_editor_split_scroll_sync')).toBe('false');
+
+    fireEvent.wheel(textarea);
+    textarea.scrollTop = 50;
+    fireEvent.scroll(textarea);
+    expect(Math.round(previewScroll.scrollTop)).toBe(400);
+
+    vi.restoreAllMocks();
   });
 });

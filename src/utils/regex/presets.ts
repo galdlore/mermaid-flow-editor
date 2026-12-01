@@ -1,4 +1,4 @@
-import type { PresetDefinition } from './types';
+import type { PresetDefinition, RegexLanguage } from './types';
 
 export const PRESETS: PresetDefinition[] = [
   {
@@ -37,7 +37,7 @@ export const PRESETS: PresetDefinition[] = [
     id: 'alnum-hyphen-4-12',
     label: '半角英数字とハイフンの4〜12文字',
     description: 'IDやスラッグ向けの厳密一致パターン',
-    flags: '',
+    flags: 'gm',
     blocks: [
       { kind: 'anchor_start', value: '', quantifier: '1' },
       { kind: 'alnum_hyphen', value: '', quantifier: 'range', min: 4, max: 12 },
@@ -115,3 +115,67 @@ export const PRESETS: PresetDefinition[] = [
     excludeCases: ['ftp://example.com', 'example.com/no-scheme'],
   },
 ];
+
+export const PRESETS_EN: PresetDefinition[] = [
+  {
+    ...PRESETS[0],
+    label: 'Markdown Heading (# Title)',
+    description: 'Extract heading hashes and title text at line start',
+    sampleText: '# Chapter 1 Overview\nBody paragraph\n## 1.1 Context\n####### Invalid heading',
+    matchCases: ['# Chapter 1 Overview', '## 1.1 Context'],
+    excludeCases: ['Body paragraph', '####### Invalid heading'],
+  },
+  {
+    ...PRESETS[1],
+    label: 'Markdown Link [label](url)',
+    description: 'Capture link text ($1) and destination URL ($2)',
+    sampleText: 'See [Design Doc](./design.md) or [Official Site](https://example.com) for details.',
+    matchCases: ['[Design Doc](./design.md)', '[Official Site](https://example.com)'],
+    excludeCases: ['[brackets only]', '(url only)'],
+  },
+  {
+    ...PRESETS[2],
+    label: 'Alphanumeric + Hyphen (4-12 chars)',
+    description: 'Strict full-match pattern for IDs and slugs',
+    sampleText: 'user-01\nabc\nvalid_id\norder-2026-x',
+    matchCases: ['user-01', 'order-2026-x', 'A1b2'],
+    excludeCases: ['abc', 'too-long-identifier-13', 'user_01'],
+  },
+  {
+    ...PRESETS[3],
+    label: 'Timestamp After Leading ERROR:',
+    description: 'Capture timestamp from error log lines',
+    sampleText:
+      'INFO: 2026-11-28 09:00:00 started\nERROR: 2026-11-28 11:03:20 connection timeout\nWARN: ERROR: 2026-11-28 11:05:00 ignored',
+    matchCases: ['ERROR: 2026-11-28 11:03:20 connection timeout'],
+    excludeCases: ['INFO: 2026-11-28 09:00:00 started', 'WARN: ERROR: 2026-11-28 11:05:00'],
+  },
+  {
+    ...PRESETS[4],
+    label: 'Date YYYY-MM-DD',
+    description: 'Extract ISO date tokens with word boundaries',
+    sampleText: 'release 2026-11-28 / prev 2026-10-01 / invalid 2026-1-5 / 12026-11-28',
+    matchCases: ['2026-11-28', '2026-10-01'],
+    excludeCases: ['2026-1-5', '12026-11-28'],
+  },
+  {
+    ...PRESETS[5],
+    label: 'Double-Quoted String (Lazy)',
+    description: 'Lazy match so adjacent quotes do not merge',
+    sampleText: 'const a = "hello", b = "world";',
+    matchCases: ['"hello"', '"world"'],
+    excludeCases: ['hello world', "'single'"],
+  },
+  {
+    ...PRESETS[6],
+    label: 'URL Extractor (Basic)',
+    description: 'Extract http/https URLs excluding whitespace and quotes',
+    sampleText: 'docs: https://example.com/path?q=1 and "http://localhost:8080/test"',
+    matchCases: ['https://example.com/path?q=1', 'http://localhost:8080/test'],
+    excludeCases: ['ftp://example.com', 'example.com/no-scheme'],
+  },
+];
+
+export function getPresets(lang: RegexLanguage): PresetDefinition[] {
+  return lang === 'en' ? PRESETS_EN : PRESETS;
+}

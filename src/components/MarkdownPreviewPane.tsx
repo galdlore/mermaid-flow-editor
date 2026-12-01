@@ -16,11 +16,12 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
-import { Check, Copy, Pencil } from 'lucide-react';
+import { Check, Copy, Link2, Pencil, Unlink2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { renderMermaidSvg } from '../utils/mermaidRender';
 import { remarkTableCellBr } from '../utils/remarkTableCellBr';
 import {
+  rehypeSourceLine,
   remarkExtendedInline,
   remarkGithubAlerts,
   remarkSafeDetails,
@@ -41,6 +42,7 @@ const REMARK_PLUGINS: RemarkPlugins = [
 ];
 
 const REHYPE_PLUGINS: RehypePlugins = [
+  rehypeSourceLine,
   [rehypeKatex, { strict: 'ignore', throwOnError: false }],
   [rehypeHighlight, { plainText: ['mermaid'], detect: false }],
 ];
@@ -226,6 +228,11 @@ const MermaidPreviewBlock = memo(function MermaidPreviewBlock({
 export interface MarkdownPreviewPaneProps {
   value: string;
   previewBodyRef: RefObject<HTMLDivElement>;
+  previewScrollRef?: RefObject<HTMLDivElement>;
+  onPreviewScroll?: () => void;
+  onPreviewUserInteract?: () => void;
+  scrollSyncEnabled?: boolean;
+  onToggleScrollSync?: () => void;
   resolveBlockIndex: (startLine: number | undefined, codeText: string) => number;
   onEditMermaid: (blockIndex: number, code: string) => void;
   onOpenMarkdownLink?: (href: string) => void;
@@ -236,6 +243,11 @@ export interface MarkdownPreviewPaneProps {
 export default function MarkdownPreviewPane({
   value,
   previewBodyRef,
+  previewScrollRef,
+  onPreviewScroll,
+  onPreviewUserInteract,
+  scrollSyncEnabled = true,
+  onToggleScrollSync,
   resolveBlockIndex,
   onEditMermaid,
   onOpenMarkdownLink,
@@ -315,14 +327,25 @@ export default function MarkdownPreviewPane({
           </a>
         );
       },
-      pre({ children }) {
+      pre({ node, children, ...rest }) {
+        const rawSourceLine =
+          (rest as Record<string, unknown>)['data-source-line'] ??
+          node?.position?.start?.line;
+        const sourceLine =
+          typeof rawSourceLine === 'number' || typeof rawSourceLine === 'string'
+            ? rawSourceLine
+            : undefined;
         if (isMermaidPreChild(children)) {
-          return <div className="mermaid-pre-container">{children}</div>;
+          return (
+            <div className="mermaid-pre-container" data-source-line={sourceLine}>
+              {children}
+            </div>
+          );
         }
         const lang = getCodePreLanguage(children);
         const rawCode = extractReactText(children).replace(/\n$/, '');
         return (
-          <div className="markdown-code-block">
+          <div className="markdown-code-block" data-source-line={sourceLine}>
             <div className="markdown-code-header">
               {lang ? <span className="markdown-code-lang-badge">{lang}</span> : <span />}
               <CodeCopyButton code={rawCode} />
@@ -366,8 +389,33 @@ export default function MarkdownPreviewPane({
 
   return (
     <section className="editor-pane-right">
-      <div className="pane-header">{t.editor.previewPaneHeader}</div>
-      <div className="markdown-preview-scroll">
+      <div className="pane-header">
+        <span>{t.editor.previewPaneHeader}</span>
+        {onToggleScrollSync && (
+          <button
+            type="button"
+            className={`split-scroll-sync-btn ${scrollSyncEnabled ? 'is-active' : ''}`}
+            aria-pressed={scrollSyncEnabled}
+            title={
+              scrollSyncEnabled
+                ? t.editor.scrollSyncOnTitle
+                : t.editor.scrollSyncOffTitle
+            }
+            onClick={onToggleScrollSync}
+          >
+            {scrollSyncEnabled ? <Link2 size={12} /> : <Unlink2 size={12} />}
+            <span>{t.editor.scrollSyncLabel}</span>
+          </button>
+        )}
+      </div>
+      <div
+        ref={previewScrollRef}
+        className="markdown-preview-scroll"
+        onScroll={onPreviewScroll}
+        onWheel={onPreviewUserInteract}
+        onPointerDown={onPreviewUserInteract}
+        onTouchStart={onPreviewUserInteract}
+      >
         <div ref={previewBodyRef} className="markdown-preview-body">
           <ReactMarkdown
             remarkPlugins={REMARK_PLUGINS}

@@ -4,7 +4,13 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import type { TranslationCatalog } from '../locales/types';
+import {
+  getGuidePageContent,
+  getGuidePageFileName,
+  resolveBuiltInGuidePageFromHref,
+  type Language,
+  type TranslationCatalog,
+} from '../i18n';
 import {
   getTabBaseFileName,
   type DocumentTab,
@@ -56,6 +62,7 @@ export interface UseMarkdownLinkNavigationOptions {
     openedMessage: string
   ) => void;
   t: TranslationCatalog;
+  lang: Language;
   onStatusMessage: (message: string | null) => void;
 }
 
@@ -75,8 +82,16 @@ export function useMarkdownLinkNavigation({
   requestEmbedOpenLink,
   openOrFocusTab,
   t,
+  lang,
   onStatusMessage,
 }: UseMarkdownLinkNavigationOptions) {
+  const isBuiltInGuideTab =
+    Boolean(activeTab.isGuide) &&
+    !activeTab.filePath &&
+    !activeTab.remoteFileName &&
+    !activeTab.remoteUrl &&
+    !isEmbedMode;
+
   const classifyCurrentLink = useCallback(
     (href: string) =>
       classifyMarkdownLink(href, {
@@ -99,6 +114,9 @@ export function useMarkdownLinkNavigation({
 
   const isDocumentLink = useCallback(
     (href: string): boolean => {
+      if (isBuiltInGuideTab && resolveBuiltInGuidePageFromHref(href) !== null) {
+        return true;
+      }
       const classified = classifyCurrentLink(href);
       return (
         classified.kind === 'remote-path' ||
@@ -106,7 +124,7 @@ export function useMarkdownLinkNavigation({
         classified.kind === 'relative-file'
       );
     },
-    [classifyCurrentLink]
+    [classifyCurrentLink, isBuiltInGuideTab]
   );
 
   const openRemotePathLink = useCallback(
@@ -166,6 +184,35 @@ export function useMarkdownLinkNavigation({
 
   const handleOpenMarkdownLink = useCallback(
     async (href: string) => {
+      if (isBuiltInGuideTab) {
+        const targetPageId = resolveBuiltInGuidePageFromHref(href);
+        if (targetPageId) {
+          const guideTitle =
+            targetPageId === 'index'
+              ? t.app.guideFileName
+              : getGuidePageFileName(targetPageId, lang);
+          const guideContent = getGuidePageContent(targetPageId, lang);
+          openOrFocusTab(
+            (tab) =>
+              Boolean(tab.isGuide) &&
+              !tab.filePath &&
+              !tab.remoteFileName &&
+              !tab.remoteUrl &&
+              (tab.guidePageId ?? 'index') === targetPageId,
+            {
+              filePath: null,
+              content: guideContent,
+              isDirty: false,
+              isGuide: true,
+              guidePageId: targetPageId,
+            },
+            t.app.statusSwitchedExistingTab(guideTitle),
+            t.app.statusOpened(guideTitle)
+          );
+          return;
+        }
+      }
+
       const classified = classifyCurrentLink(href);
       if (classified.kind === 'anchor' || classified.kind === 'unsupported') {
         return;
@@ -364,7 +411,9 @@ export function useMarkdownLinkNavigation({
       formatRemoteFailureMessage,
       initialEmbedReadOnly,
       isEmbedMode,
+      isBuiltInGuideTab,
       isRemoteLocked,
+      lang,
       onStatusMessage,
       openOrFocusTab,
       openRemotePathLink,

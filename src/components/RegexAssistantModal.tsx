@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, Sparkles, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import {
-  BLOCK_LABELS,
-  BLOCK_VALUE_PLACEHOLDERS,
   compileBlock,
   compileBlocks,
+  getBlockLabels,
+  getBlockValuePlaceholders,
   isAnchorBlock,
   needValueInput,
 } from '../utils/regex/builder';
@@ -19,7 +19,7 @@ import {
   TEST_DEBOUNCE_MS,
 } from '../utils/regex/constants';
 import { explainRegex } from '../utils/regex/explainer';
-import { PRESETS } from '../utils/regex/presets';
+import { getPresets } from '../utils/regex/presets';
 import { runRegexSafe } from '../utils/regex/tester';
 import type {
   BlockKind,
@@ -68,13 +68,22 @@ const BLOCK_KIND_ORDER: readonly BlockKind[] = [
   'raw',
 ];
 
-const QUANTIFIER_OPTIONS: readonly [QuantifierKind, string][] = [
+const QUANTIFIER_OPTIONS_JA: readonly [QuantifierKind, string][] = [
   ['1', '1回のみ'],
   ['0+', '0回以上 (*)'],
   ['1+', '1回以上 (+)'],
   ['0-1', '0回または1回 (?)'],
   ['exact', '固定回数 ({n})'],
   ['range', '範囲 ({n,m})'],
+];
+
+const QUANTIFIER_OPTIONS_EN: readonly [QuantifierKind, string][] = [
+  ['1', 'Exactly 1'],
+  ['0+', '0 or more (*)'],
+  ['1+', '1 or more (+)'],
+  ['0-1', '0 or 1 (?)'],
+  ['exact', 'Exact ({n})'],
+  ['range', 'Range ({n,m})'],
 ];
 
 const MAX_HIGHLIGHT_DISPLAY_CHARS = 30000;
@@ -88,7 +97,12 @@ export default function RegexAssistantModal({
   onApply,
   onClose,
 }: RegexAssistantModalProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const blockLabels = useMemo(() => getBlockLabels(lang), [lang]);
+  const blockPlaceholders = useMemo(() => getBlockValuePlaceholders(lang), [lang]);
+  const presets = useMemo(() => getPresets(lang), [lang]);
+  const quantifierOptions = lang === 'en' ? QUANTIFIER_OPTIONS_EN : QUANTIFIER_OPTIONS_JA;
+
   const blockSeqRef = useRef(0);
   const nextBlockId = (): string => {
     blockSeqRef.current += 1;
@@ -106,7 +120,7 @@ export default function RegexAssistantModal({
   const [blocks, setBlocks] = useState<BuilderBlock[]>([]);
   const [selectedKind, setSelectedKind] = useState<BlockKind>('literal');
   const [sourceMode, setSourceMode] = useState<'document' | 'sample'>('document');
-  const [sampleText, setSampleText] = useState(PRESETS[0]?.sampleText ?? '');
+  const [sampleText, setSampleText] = useState(presets[0]?.sampleText ?? '');
   const [matchCasesText, setMatchCasesText] = useState('');
   const [excludeCasesText, setExcludeCasesText] = useState('');
   const [copied, setCopied] = useState(false);
@@ -142,8 +156,8 @@ export default function RegexAssistantModal({
   }, [flagI, flagM, flagS]);
 
   const explainResult = useMemo(
-    () => (isOpen ? explainRegex(pattern, effectiveFlags) : null),
-    [isOpen, pattern, effectiveFlags]
+    () => (isOpen ? explainRegex(pattern, effectiveFlags, lang) : null),
+    [isOpen, pattern, effectiveFlags, lang]
   );
 
   const testSourceText = sourceMode === 'document' ? documentText : sampleText;
@@ -446,7 +460,7 @@ export default function RegexAssistantModal({
                 <div className="regex-section-box">
                   <div className="regex-section-heading">{t.findReplace.presetsLabel}</div>
                   <div className="regex-presets-wrap">
-                    {PRESETS.map((preset) => (
+                    {presets.map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
@@ -469,10 +483,10 @@ export default function RegexAssistantModal({
                         <div className="regex-block-head">
                           <div className="regex-block-title">
                             <span>
-                              {index + 1}. {BLOCK_LABELS[block.kind]}
+                              {index + 1}. {blockLabels[block.kind]}
                             </span>
                             <code className="regex-code-badge">
-                              {compileBlock(block) || '(空)'}
+                              {compileBlock(block) || (lang === 'en' ? '(empty)' : '(空)')}
                             </code>
                           </div>
                           <div className="regex-block-actions">
@@ -507,7 +521,7 @@ export default function RegexAssistantModal({
                             <input
                               type="text"
                               value={block.value}
-                              placeholder={BLOCK_VALUE_PLACEHOLDERS[block.kind] ?? ''}
+                              placeholder={blockPlaceholders[block.kind] ?? ''}
                               onChange={(event) =>
                                 handleUpdateBlock(index, { value: event.target.value })
                               }
@@ -557,7 +571,7 @@ export default function RegexAssistantModal({
                                 handleUpdateBlock(index, patch);
                               }}
                             >
-                              {QUANTIFIER_OPTIONS.map(([val, label]) => (
+                              {quantifierOptions.map(([val, label]) => (
                                 <option key={val} value={val}>
                                   {label}
                                 </option>
@@ -619,7 +633,7 @@ export default function RegexAssistantModal({
                   >
                     {BLOCK_KIND_ORDER.map((kind) => (
                       <option key={kind} value={kind}>
-                        {BLOCK_LABELS[kind]}
+                        {blockLabels[kind]}
                       </option>
                     ))}
                   </select>
@@ -741,7 +755,7 @@ export default function RegexAssistantModal({
 
             {evaluation.timedOut && (
               <div className="regex-error-banner" role="alert">
-                {evaluation.error ?? t.findReplace.timedOutLabel}
+                {t.findReplace.timedOutLabel}
               </div>
             )}
             {!evaluation.valid && evaluation.error && (

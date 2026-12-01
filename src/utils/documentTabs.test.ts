@@ -149,6 +149,20 @@ test('persistTabsState and loadPersistedTabsState round-trip tabs and migrate le
       computeTabDisplayTitles(restoredUrl.tabs, '無題.md', '使い方ガイド.md'),
       { 'tab-u': '仕様書.md' }
     );
+
+    const multiGuideTabs = [
+      { id: 'g-1', filePath: null, isGuide: true, guidePageId: 'index' },
+      { id: 'g-2', filePath: null, isGuide: true, guidePageId: 'regex-guide' },
+    ];
+    assert.deepEqual(
+      computeTabDisplayTitles(multiGuideTabs, '無題.md', '使い方ガイド.md', (pageId) =>
+        pageId === 'regex-guide' ? '正規表現・検索ガイド.md' : '使い方ガイド.md'
+      ),
+      {
+        'g-1': '使い方ガイド.md',
+        'g-2': '正規表現・検索ガイド.md',
+      }
+    );
   } finally {
     restore();
   }

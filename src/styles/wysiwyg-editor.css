@@ -250,6 +250,10 @@
   margin-top: 0;
 }
 
+.wysiwyg-prosemirror-root .ProseMirror>table:first-child {
+  margin-top: 22px;
+}
+
 .wysiwyg-prosemirror-root .ProseMirror h1,
 .wysiwyg-prosemirror-root .ProseMirror h2,
 .wysiwyg-prosemirror-root .ProseMirror h3,
@@ -298,7 +302,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 25;
+  z-index: 35;
 }
 
 .wysiwyg-table-handle {

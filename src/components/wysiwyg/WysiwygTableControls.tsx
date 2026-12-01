@@ -22,6 +22,23 @@ import type {
   WysiwygTableOverlayState,
 } from './types';
 
+export const TABLE_OVERLAY_HOVER_MARGIN = 28;
+
+export function isPointInsideTableOverlayZone(
+  pointerX: number,
+  pointerY: number,
+  overlay: WysiwygTableOverlayState
+): boolean {
+  const effectiveWidth = Math.max(48, overlay.tableWidth);
+  const effectiveHeight = Math.max(40, overlay.tableHeight);
+  return (
+    pointerX >= overlay.tableLeft - TABLE_OVERLAY_HOVER_MARGIN &&
+    pointerX <= overlay.tableLeft + effectiveWidth + TABLE_OVERLAY_HOVER_MARGIN &&
+    pointerY >= overlay.tableTop - TABLE_OVERLAY_HOVER_MARGIN &&
+    pointerY <= overlay.tableTop + effectiveHeight + TABLE_OVERLAY_HOVER_MARGIN
+  );
+}
+
 export interface WysiwygTableControlsProps {
   overlay: WysiwygTableOverlayState | null;
   menu: WysiwygTableMenuState | null;

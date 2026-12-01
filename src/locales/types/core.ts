@@ -197,6 +197,9 @@ export interface CoreTranslationCatalog {
     splitTableFormatLabel: string;
     editorPlaceholder: string;
     previewPaneHeader: string;
+    scrollSyncLabel: string;
+    scrollSyncOnTitle: string;
+    scrollSyncOffTitle: string;
     wysiwygPaneHeader: string;
     mobileWysiwygLabel: string;
     mobileEditLabel: string;

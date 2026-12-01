@@ -8,9 +8,13 @@ import {
 } from 'react';
 import type { MarkdownEditorHandle } from '../components/MarkdownEditor';
 import {
+  getGuidePageContent,
+  getGuidePageFileName,
   getInitialMarkdownByLang,
   INITIAL_MARKDOWN_EN,
   INITIAL_MARKDOWN_JA,
+  isBuiltInGuideContent,
+  type GuidePageId,
   type Language,
   type TranslationCatalog,
 } from '../i18n';
@@ -100,6 +104,7 @@ function createInitialTabsState(lang: Language, isEmbedMode: boolean): Persisted
           content: launchingExternalFile ? '' : defaultSample,
           isDirty: false,
           isGuide: !launchingExternalFile,
+          ...(launchingExternalFile ? {} : { guidePageId: 'index' }),
         },
       ],
     };
@@ -117,7 +122,8 @@ export function isUntouchedInitialTab(tab: DocumentTab): boolean {
   return (
     tab.content.trim().length === 0 ||
     tab.content === INITIAL_MARKDOWN_JA ||
-    tab.content === INITIAL_MARKDOWN_EN
+    tab.content === INITIAL_MARKDOWN_EN ||
+    isBuiltInGuideContent(tab.content)
   );
 }
 
@@ -162,8 +168,24 @@ export function useDocumentTabs({
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const displayTitles = useMemo(
-    () => computeTabDisplayTitles(tabs, t.app.untitledFileName, t.app.guideFileName),
-    [tabs, t.app.untitledFileName, t.app.guideFileName]
+    () =>
+      computeTabDisplayTitles(
+        tabs,
+        t.app.untitledFileName,
+        t.app.guideFileName,
+        (pageId) => {
+          const normalizedPageId: GuidePageId =
+            pageId === 'markdown-showcase' ||
+              pageId === 'regex-guide' ||
+              pageId === 'mermaid-and-workflow'
+              ? pageId
+              : 'index';
+          return normalizedPageId === 'index'
+            ? t.app.guideFileName
+            : getGuidePageFileName(normalizedPageId, lang);
+        }
+      ),
+    [tabs, t.app.untitledFileName, t.app.guideFileName, lang]
   );
 
   const activeDisplayTitle = displayTitles[activeTab.id] || t.app.untitledFileName;
@@ -173,7 +195,6 @@ export function useDocumentTabs({
   }, [activeDisplayTitle, activeTab.isDirty]);
 
   useEffect(() => {
-    const targetSample = getInitialMarkdownByLang(lang);
     setTabsState((prev) => {
       let changed = false;
       const nextTabs = prev.tabs.map((tab) => {
@@ -182,16 +203,21 @@ export function useDocumentTabs({
           !tab.remoteFileName &&
           !tab.remoteUrl &&
           !tab.embedFileId;
+        const pageId: GuidePageId =
+          tab.guidePageId === 'markdown-showcase' ||
+            tab.guidePageId === 'regex-guide' ||
+            tab.guidePageId === 'mermaid-and-workflow'
+            ? tab.guidePageId
+            : 'index';
+        const nextGuideContent = getGuidePageContent(pageId, lang);
         if (
           !tab.isDirty &&
           tab.filePath === null &&
-          (isCleanGuideTab ||
-            tab.content === INITIAL_MARKDOWN_JA ||
-            tab.content === INITIAL_MARKDOWN_EN) &&
-          tab.content !== targetSample
+          (isCleanGuideTab || isBuiltInGuideContent(tab.content)) &&
+          tab.content !== nextGuideContent
         ) {
           changed = true;
-          return { ...tab, content: targetSample };
+          return { ...tab, content: nextGuideContent };
         }
         return tab;
       });
@@ -305,7 +331,11 @@ export function useDocumentTabs({
   const handleOpenHelpGuide = useCallback(() => {
     const guideContent = getInitialMarkdownByLang(lang);
     const existingGuide = tabsRef.current.find(
-      (tab) => tab.isGuide && !tab.isDirty && tab.filePath === null
+      (tab) =>
+        tab.isGuide &&
+        !tab.isDirty &&
+        tab.filePath === null &&
+        (tab.guidePageId ?? 'index') === 'index'
     );
     if (existingGuide) {
       setTabsState((prev) => ({
@@ -329,6 +359,7 @@ export function useDocumentTabs({
           content: guideContent,
           isDirty: false,
           isGuide: true,
+          guidePageId: 'index',
         },
       ],
     }));
@@ -450,16 +481,16 @@ export function useDocumentTabs({
             tabs: prev.tabs.map((tab) =>
               tab.id === matchedTab.id
                 ? {
-                    ...tab,
-                    filePath: null,
-                    content: msg.content,
-                    isDirty: false,
-                    remoteFileName: tabRemoteName,
-                    remoteUrl: null,
-                    isGuide: false,
-                    embedFileId: nextFileId,
-                    embedReadOnly: nextReadOnly,
-                  }
+                  ...tab,
+                  filePath: null,
+                  content: msg.content,
+                  isDirty: false,
+                  remoteFileName: tabRemoteName,
+                  remoteUrl: null,
+                  isGuide: false,
+                  embedFileId: nextFileId,
+                  embedReadOnly: nextReadOnly,
+                }
                 : tab
             ),
           };
@@ -482,16 +513,16 @@ export function useDocumentTabs({
             tabs: prev.tabs.map((tab) =>
               tab.id === currentActive.id
                 ? {
-                    ...tab,
-                    filePath: null,
-                    content: msg.content,
-                    isDirty: false,
-                    remoteFileName: tabRemoteName,
-                    remoteUrl: null,
-                    isGuide: false,
-                    embedFileId: nextFileId,
-                    embedReadOnly: nextReadOnly,
-                  }
+                  ...tab,
+                  filePath: null,
+                  content: msg.content,
+                  isDirty: false,
+                  remoteFileName: tabRemoteName,
+                  remoteUrl: null,
+                  isGuide: false,
+                  embedFileId: nextFileId,
+                  embedReadOnly: nextReadOnly,
+                }
                 : tab
             ),
           };

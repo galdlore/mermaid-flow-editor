@@ -515,6 +515,9 @@ export function extractCleanPreviewHtml(previewElement: Element | null): string 
   )) {
     button.remove();
   }
+  for (const el of Array.from(cloned.querySelectorAll('[data-source-line]'))) {
+    el.removeAttribute('data-source-line');
+  }
   return cloned.innerHTML;
 }
 

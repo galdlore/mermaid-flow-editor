@@ -44,6 +44,10 @@ import {
   replaceSingleMatch,
   type SearchOptions,
 } from '../utils/searchReplace';
+import {
+  collectPreviewSourceAnchors,
+  interpolateScrollPosition,
+} from '../utils/splitScrollSync';
 import FindReplaceBar from './FindReplaceBar';
 import OutlinePanel from './OutlinePanel';
 import type { WysiwygSearchSummary } from './wysiwyg/searchPlugin';
@@ -51,6 +55,7 @@ import type { WysiwygSearchSummary } from './wysiwyg/searchPlugin';
 const WysiwygEditor = lazy(() => import('./WysiwygEditor'));
 const loadMarkdownPreviewPane = () => import('./MarkdownPreviewPane');
 const MarkdownPreviewPane = lazy(loadMarkdownPreviewPane);
+const SCROLL_SYNC_STORAGE_KEY = 'mermaid_editor_split_scroll_sync';
 
 function waitForRenderFlush(): Promise<void> {
   return new Promise((resolve) => {
@@ -180,6 +185,24 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const wysiwygRef = useRef<WysiwygEditorHandle>(null);
     const previewBodyRef = useRef<HTMLDivElement>(null);
+    const previewScrollRef = useRef<HTMLDivElement>(null);
+    const [scrollSyncEnabled, setScrollSyncEnabled] = useState<boolean>(() => {
+      try {
+        return typeof localStorage !== 'undefined'
+          ? localStorage.getItem(SCROLL_SYNC_STORAGE_KEY) !== 'false'
+          : true;
+      } catch {
+        return true;
+      }
+    });
+    const scrollSyncLeaderRef = useRef<{
+      side: 'left' | 'right' | null;
+      until: number;
+    }>({ side: null, until: 0 });
+    const lastProgrammaticScrollRef = useRef<{
+      left: number | null;
+      right: number | null;
+    }>({ left: null, right: null });
     const [mobilePane, setMobilePane] = useState<'wysiwyg' | 'edit' | 'preview'>(() =>
       editorMode === 'wysiwyg' ? 'wysiwyg' : 'edit'
     );
@@ -958,12 +981,89 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       [outlineOpen, value]
     );
 
+    const handleToggleScrollSync = useCallback((): void => {
+      setScrollSyncEnabled((prev) => {
+        const next = !prev;
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(SCROLL_SYNC_STORAGE_KEY, next ? 'true' : 'false');
+          }
+        } catch {
+          // ストレージ書き込み不可時は状態のみ切り替える
+        }
+        return next;
+      });
+    }, []);
+
+    const handlePaneUserInteract = useCallback((side: 'left' | 'right'): void => {
+      scrollSyncLeaderRef.current = { side, until: Date.now() + 180 };
+      lastProgrammaticScrollRef.current[side] = null;
+    }, []);
+
+    const syncSplitScroll = useCallback(
+      (source: 'left' | 'right'): void => {
+        if (!scrollSyncEnabled || editorMode !== 'split') {
+          return;
+        }
+        const textarea = textareaRef.current;
+        const previewScroll = previewScrollRef.current;
+        if (!textarea || !previewScroll) {
+          return;
+        }
+
+        const currentScrollTop =
+          source === 'left' ? textarea.scrollTop : previewScroll.scrollTop;
+        const recordedProgrammatic = lastProgrammaticScrollRef.current[source];
+        if (
+          recordedProgrammatic !== null &&
+          Math.abs(currentScrollTop - recordedProgrammatic) <= 2
+        ) {
+          lastProgrammaticScrollRef.current[source] = null;
+          return;
+        }
+
+        const now = Date.now();
+        const other: 'left' | 'right' = source === 'left' ? 'right' : 'left';
+        if (
+          scrollSyncLeaderRef.current.side === other &&
+          now < scrollSyncLeaderRef.current.until
+        ) {
+          return;
+        }
+
+        scrollSyncLeaderRef.current = { side: source, until: now + 180 };
+        const anchors = collectPreviewSourceAnchors(
+          textarea,
+          previewScroll,
+          previewMarkdownValue,
+          tabSize
+        );
+        if (anchors.length <= 1) {
+          return;
+        }
+
+        const nextScrollTop = interpolateScrollPosition(
+          currentScrollTop,
+          anchors,
+          source === 'left' ? 'leftToRight' : 'rightToLeft'
+        );
+        const targetEl = source === 'left' ? previewScroll : textarea;
+        if (Math.abs(targetEl.scrollTop - nextScrollTop) > 0.5) {
+          lastProgrammaticScrollRef.current[other] = nextScrollTop;
+          targetEl.scrollTop = nextScrollTop;
+        }
+      },
+      [editorMode, previewMarkdownValue, scrollSyncEnabled, tabSize]
+    );
+
     const handleJumpToHeading = useCallback(
       (item: MarkdownHeadingItem, index: number): void => {
         if (isWysiwygActive()) {
           wysiwygRef.current?.scrollToHeading(index);
           return;
         }
+        scrollSyncLeaderRef.current = { side: 'left', until: Date.now() + 200 };
+        lastProgrammaticScrollRef.current = { left: null, right: null };
         const textarea = textareaRef.current;
         if (textarea) {
           const lineEndOffset = value.indexOf('\n', item.charOffset);
@@ -1234,6 +1334,10 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
                   syncSplitTableContext(value, event.currentTarget.selectionStart)
                 }
                 onKeyDown={handleTextareaKeyDown}
+                onScroll={() => syncSplitScroll('left')}
+                onWheel={() => handlePaneUserInteract('left')}
+                onPointerDown={() => handlePaneUserInteract('left')}
+                onTouchStart={() => handlePaneUserInteract('left')}
                 placeholder={t.editor.editorPlaceholder}
                 spellCheck={false}
               />
@@ -1252,6 +1356,11 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
               <MarkdownPreviewPane
                 value={previewMarkdownValue}
                 previewBodyRef={previewBodyRef}
+                previewScrollRef={previewScrollRef}
+                onPreviewScroll={() => syncSplitScroll('right')}
+                onPreviewUserInteract={() => handlePaneUserInteract('right')}
+                scrollSyncEnabled={scrollSyncEnabled}
+                onToggleScrollSync={handleToggleScrollSync}
                 resolveBlockIndex={resolveBlockIndex}
                 onEditMermaid={onEditMermaid}
                 onOpenMarkdownLink={onOpenMarkdownLink}

@@ -201,6 +201,9 @@ export const jaCoreCatalog: CoreTranslationCatalog = {
     editorPlaceholder:
       'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。',
     previewPaneHeader: 'リアルタイムプレビュー',
+    scrollSyncLabel: 'スクロール同期',
+    scrollSyncOnTitle: '左右ペインのスクロール同期をオフにする',
+    scrollSyncOffTitle: '左右ペインのスクロール同期をオンにする',
     wysiwygPaneHeader: '見た目編集（直接入力）',
     mobileWysiwygLabel: '見た目編集',
     mobileEditLabel: '編集',

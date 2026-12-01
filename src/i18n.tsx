@@ -24,6 +24,11 @@ export {
   INITIAL_MARKDOWN_JA,
   INITIAL_MARKDOWN_EN,
   getInitialMarkdownByLang,
+  getGuidePageContent,
+  getGuidePageFileName,
+  isBuiltInGuideContent,
+  resolveBuiltInGuidePageFromHref,
+  type GuidePageId,
 } from './locales/templates';
 
 export const LANG_STORAGE_KEY = 'mermaid-flow-editor:lang';

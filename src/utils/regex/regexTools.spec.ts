@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { compileBlocks } from './builder';
+import { compileBlocks, getBlockLabels } from './builder';
 import { explainRegex } from './explainer';
-import { PRESETS } from './presets';
+import { getPresets, PRESETS } from './presets';
 import { evaluateRegex, runRegexSafe } from './tester';
 import type { BuilderBlock } from './types';
 
@@ -67,5 +67,43 @@ describe('regex tools ported from regEx', () => {
     );
     expect(safeEval.valid).toBe(true);
     expect(safeEval.matches.length).toBe(2);
+  });
+
+  it('explains patterns, detects pitfalls, and runs all presets cleanly in English', () => {
+    const greedyEn = explainRegex('^a.*b|c$', 'gm', 'en');
+    expect(greedyEn.valid).toBe(true);
+    expect(greedyEn.summary).toContain('Active flags:');
+    expect(greedyEn.nodes.some((n) => n.label.includes('Start anchor'))).toBe(true);
+    expect(greedyEn.pitfalls.some((p) => p.title.includes('Greedy'))).toBe(true);
+    expect(greedyEn.pitfalls.some((p) => p.title.includes('Anchor'))).toBe(true);
+
+    const redosEn = explainRegex('(a+)+', 'g', 'en');
+    expect(redosEn.pitfalls.some((p) => p.title.includes('ReDoS'))).toBe(true);
+
+    const dotEn = explainRegex('file.md', 'g', 'en');
+    expect(dotEn.pitfalls.some((p) => p.title.includes('dot (.)'))).toBe(true);
+
+    const invalidEn = explainRegex('(', 'g', 'en');
+    expect(invalidEn.valid).toBe(false);
+    expect(invalidEn.summary).toContain('syntax error');
+
+    expect(getBlockLabels('en').capture_group).toBe('Capture Group');
+
+    for (const preset of getPresets('en')) {
+      const pattern = compileBlocks(
+        preset.blocks.map((b, i) => ({ ...b, id: String(i) }))
+      );
+      const res = evaluateRegex(
+        pattern,
+        preset.flags,
+        preset.sampleText,
+        preset.matchCases,
+        preset.excludeCases
+      );
+      expect(res.valid).toBe(true);
+      expect(res.matches.length).toBeGreaterThan(0);
+      expect(res.matchCaseResults.every((r) => r.passed)).toBe(true);
+      expect(res.excludeCaseResults.every((r) => r.passed)).toBe(true);
+    }
   });
 });

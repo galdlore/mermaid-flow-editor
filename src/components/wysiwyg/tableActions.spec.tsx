@@ -23,6 +23,10 @@ import {
   tableCellBreakRemarkHandler,
 } from '../../utils/remarkTableCellBr';
 import WysiwygEditor, { type WysiwygEditorHandle } from '../WysiwygEditor';
+import {
+  TABLE_OVERLAY_HOVER_MARGIN,
+  isPointInsideTableOverlayZone,
+} from './WysiwygTableControls';
 import { createTableInteractionPlugin } from './plugins';
 import {
   deleteTableAt,
@@ -402,6 +406,145 @@ describe('WysiwygEditor Notion-style table controls UI', () => {
       const lastCall = onChange.mock.calls.at(-1)?.[0] as string | undefined;
       expect(lastCall).toBeDefined();
       expect(lastCall).toMatch(/\| :?-+: \|/);
+    });
+  });
+
+  it('detects pointer inside and outside the table overlay hover safe-zone', () => {
+    const overlay = {
+      tablePos: 10,
+      rowIndex: 1,
+      colIndex: 0,
+      rowCount: 2,
+      colCount: 2,
+      alignment: 'left' as const,
+      tableTop: 80,
+      tableLeft: 52,
+      tableWidth: 400,
+      tableHeight: 90,
+      rowTop: 120,
+      rowHeight: 50,
+      colLeft: 52,
+      colWidth: 200,
+    };
+
+    // Inside table
+    expect(isPointInsideTableOverlayZone(200, 120, overlay)).toBe(true);
+    // In gaps & handle zones on all four sides
+    expect(isPointInsideTableOverlayZone(150, 78, overlay)).toBe(true); // top gap toward col ::
+    expect(isPointInsideTableOverlayZone(150, 62, overlay)).toBe(true); // on col :: button
+    expect(isPointInsideTableOverlayZone(40, 140, overlay)).toBe(true); // on row :: button
+    expect(isPointInsideTableOverlayZone(150, 173, overlay)).toBe(true); // bottom gap toward +
+    expect(isPointInsideTableOverlayZone(150, 185, overlay)).toBe(true); // on bottom + button
+    expect(isPointInsideTableOverlayZone(454, 130, overlay)).toBe(true); // right gap toward +
+    expect(isPointInsideTableOverlayZone(466, 130, overlay)).toBe(true); // on right + button
+    // Exact boundary
+    expect(
+      isPointInsideTableOverlayZone(
+        overlay.tableLeft - TABLE_OVERLAY_HOVER_MARGIN,
+        overlay.tableTop - TABLE_OVERLAY_HOVER_MARGIN,
+        overlay
+      )
+    ).toBe(true);
+    // Clearly outside (>28px away on any side)
+    expect(isPointInsideTableOverlayZone(150, 80 - TABLE_OVERLAY_HOVER_MARGIN - 1, overlay)).toBe(false);
+    expect(isPointInsideTableOverlayZone(52 - TABLE_OVERLAY_HOVER_MARGIN - 1, 120, overlay)).toBe(false);
+    expect(isPointInsideTableOverlayZone(150, 170 + TABLE_OVERLAY_HOVER_MARGIN + 1, overlay)).toBe(false);
+    expect(isPointInsideTableOverlayZone(452 + TABLE_OVERLAY_HOVER_MARGIN + 1, 120, overlay)).toBe(false);
+  });
+
+  it('keeps table controls mounted across margins around the table even when caret is outside', async () => {
+    const onChange = vi.fn();
+    const editorRef = createRef<WysiwygEditorHandle>();
+    const initial = 'Intro paragraph\n\n| H1 | H2 |\n| - | - |\n| A1 | A2 |';
+
+    const { container } = render(
+      <I18nProvider initialLang="ja" initialCatalog={jaCatalog}>
+        <WysiwygEditor
+          ref={editorRef}
+          value={initial}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('table')).not.toBeNull();
+    });
+
+    const stageEl = container.querySelector('.wysiwyg-prosemirror-stage') as HTMLElement;
+    const proseMirrorEl = container.querySelector('.ProseMirror') as HTMLElement;
+    const tableEl = container.querySelector('table') as HTMLTableElement;
+    const rows = Array.from(tableEl.rows);
+    const bodyRow = rows[1];
+    const bodyCell = bodyRow.cells[0];
+
+    const makeRect = (left: number, top: number, width: number, height: number): DOMRect =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    vi.spyOn(stageEl, 'getBoundingClientRect').mockReturnValue(makeRect(0, 0, 600, 400));
+    vi.spyOn(tableEl, 'getBoundingClientRect').mockReturnValue(makeRect(52, 80, 400, 90));
+    vi.spyOn(bodyRow, 'getBoundingClientRect').mockReturnValue(makeRect(52, 120, 400, 50));
+    vi.spyOn(bodyCell, 'getBoundingClientRect').mockReturnValue(makeRect(52, 120, 200, 50));
+
+    // Initial selection sits in Intro paragraph (outside table). Hover cell A1.
+    fireEvent.mouseMove(bodyCell, { clientX: 100, clientY: 140 });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('wysiwyg-table-row-handle')).toBeInTheDocument();
+      expect(screen.getByTestId('wysiwyg-table-col-handle')).toBeInTheDocument();
+      expect(screen.getByTestId('wysiwyg-table-quick-add-row')).toBeInTheDocument();
+      expect(screen.getByTestId('wysiwyg-table-quick-add-col')).toBeInTheDocument();
+    });
+
+    // Move across the dead gaps on .ProseMirror (caret is still outside table)
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 150, clientY: 78 }); // top gap (col ::)
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 150, clientY: 172 }); // bottom gap (+)
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 454, clientY: 130 }); // right gap (+)
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 50, clientY: 140 }); // left gap (row ::)
+
+    expect(screen.getByTestId('wysiwyg-table-row-handle')).toBeInTheDocument();
+    expect(screen.getByTestId('wysiwyg-table-col-handle')).toBeInTheDocument();
+    expect(screen.getByTestId('wysiwyg-table-quick-add-row')).toBeInTheDocument();
+    expect(screen.getByTestId('wysiwyg-table-quick-add-col')).toBeInTheDocument();
+
+    // Moving far away while caret is outside the table hides the controls cleanly
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 100, clientY: 10 });
+    await waitFor(() => {
+      expect(screen.queryByTestId('wysiwyg-table-col-handle')).toBeNull();
+    });
+
+    // Hover cell again, cross top gap to col :: handle and bottom gap to quick-add +, then click
+    fireEvent.mouseMove(bodyCell, { clientX: 100, clientY: 140 });
+    await waitFor(() => {
+      expect(screen.getByTestId('wysiwyg-table-quick-add-row')).toBeInTheDocument();
+    });
+
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 150, clientY: 172 });
+    expect(screen.getByTestId('wysiwyg-table-quick-add-row')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('wysiwyg-table-quick-add-row'));
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('tr').length).toBe(3);
+    });
+
+    fireEvent.mouseMove(proseMirrorEl, { clientX: 150, clientY: 78 });
+    const colHandle = screen.getByTestId('wysiwyg-table-col-handle');
+    expect(colHandle).toBeInTheDocument();
+    fireEvent.click(colHandle);
+
+    await screen.findByRole('menuitem', {
+      name: jaCatalog.editor.tableActionAlignCenter,
     });
   });
 });

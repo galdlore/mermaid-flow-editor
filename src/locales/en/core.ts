@@ -201,6 +201,9 @@ export const enCoreCatalog: CoreTranslationCatalog = {
     editorPlaceholder:
       'Type Markdown here, or use the toolbar buttons above to insert elements.',
     previewPaneHeader: 'Live Preview',
+    scrollSyncLabel: 'Scroll Sync',
+    scrollSyncOnTitle: 'Disable synchronized scrolling between panes',
+    scrollSyncOffTitle: 'Enable synchronized scrolling between panes',
     wysiwygPaneHeader: 'Visual Editor (WYSIWYG)',
     mobileWysiwygLabel: 'Visual',
     mobileEditLabel: 'Edit',
@@ -489,7 +492,7 @@ export const enCoreCatalog: CoreTranslationCatalog = {
     regexErrorPrefix: 'Regex error:',
     wysiwygScopeHint: 'Visual Mode searches text inside paragraphs and blocks (Mermaid blocks excluded)',
     modalTitle: 'Regex Assistant',
-    modalSubtitle: 'Build expressions from blocks, inspect Japanese breakdown/pitfalls, and preview replacements safely',
+    modalSubtitle: 'Build expressions from blocks, inspect breakdown and pitfalls, and preview replacements safely',
     applyToSearchBtn: 'Apply to Find Bar',
     cancelBtn: 'Close',
     patternLabel: 'Regular Expression Pattern',
