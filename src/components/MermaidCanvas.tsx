@@ -21,11 +21,17 @@ import type {
   EdgeLineType,
   MermaidClassDefData,
   MermaidDiagramData,
+  MermaidDirection,
   MermaidEdgeData,
   MermaidNodeData,
   MermaidSubgraphData,
   NodeShape,
 } from '../types/editor';
+import {
+  getFallbackNodeSize,
+  resolveAutoEdgeHandles,
+  type NodeBounds,
+} from '../utils/flowchart/edgeHandles';
 
 type CustomNodeData = {
   label: string;
@@ -298,15 +304,34 @@ function getEdgeMarkers(
 
 function toFlowEdges(
   edges: MermaidEdgeData[],
+  flowNodes: MermaidFlowNode[],
+  direction: MermaidDirection,
   selectedEdgeId: string | null
 ): Edge[] {
+  const nodeBoundsMap = new Map<string, NodeBounds>();
+  for (const node of flowNodes) {
+    const fallback = getFallbackNodeSize(node.data.shape);
+    nodeBoundsMap.set(node.id, {
+      x: node.position.x,
+      y: node.position.y,
+      width: node.measured?.width ?? fallback.width,
+      height: node.measured?.height ?? fallback.height,
+    });
+  }
+
+  const handleMap = resolveAutoEdgeHandles(edges, nodeBoundsMap, direction);
+
   return edges.map((edge) => {
     const isSelected = edge.id === selectedEdgeId;
     const markers = getEdgeMarkers(edge.lineType, isSelected, edge.strokeColor);
+    const handles = handleMap.get(edge.id);
     return {
       id: edge.id,
+      type: 'smoothstep',
       source: edge.source,
       target: edge.target,
+      sourceHandle: handles?.sourceHandle,
+      targetHandle: handles?.targetHandle,
       label: edge.label || undefined,
       selected: isSelected,
       style: getEdgeStyle(edge.lineType, isSelected, edge.strokeColor),
@@ -496,12 +521,31 @@ export default function MermaidCanvas({
   );
 
   useEffect(() => {
-    setFlowNodes(toFlowNodes(diagramData.nodes, diagramData.classDefs, selectedNodeId));
+    setFlowNodes((prev) => {
+      const measuredMap = new Map<string, MermaidFlowNode['measured']>();
+      for (const node of prev) {
+        if (node.measured) {
+          measuredMap.set(node.id, node.measured);
+        }
+      }
+      return toFlowNodes(diagramData.nodes, diagramData.classDefs, selectedNodeId).map(
+        (node) => {
+          const measured = measuredMap.get(node.id);
+          return measured ? { ...node, measured } : node;
+        }
+      );
+    });
   }, [diagramData.nodes, diagramData.classDefs, selectedNodeId]);
 
   const flowEdges = useMemo(
-    () => toFlowEdges(diagramData.edges, selectedEdgeId),
-    [diagramData.edges, selectedEdgeId]
+    () =>
+      toFlowEdges(
+        diagramData.edges,
+        flowNodes,
+        diagramData.direction,
+        selectedEdgeId
+      ),
+    [diagramData.edges, flowNodes, diagramData.direction, selectedEdgeId]
   );
 
   const customEdgeColors = useMemo(() => {
