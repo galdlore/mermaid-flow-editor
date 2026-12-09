@@ -5,6 +5,7 @@ import type {
   MermaidDirection,
   NodeShape,
 } from '../../types/editor';
+import type { EditorFontPreset, ProseFontPreset } from '../../utils/fontSettings';
 
 export type Language = 'ja' | 'en';
 
@@ -339,6 +340,23 @@ export interface CoreTranslationCatalog {
     };
     tabSizeField: string;
     tabSizeHint: string;
+    editorFontField: string;
+    editorFontHint: string;
+    editorFontOptions: Record<EditorFontPreset, string>;
+    editorCustomFontField: string;
+    editorCustomFontPlaceholder: string;
+    proseFontField: string;
+    proseFontHint: string;
+    proseFontOptions: Record<ProseFontPreset, string>;
+    proseCustomFontField: string;
+    proseCustomFontPlaceholder: string;
+    customFontHint: string;
+    fontPreviewTitle: string;
+    fontPreviewEditorLabel: string;
+    fontPreviewEditorSample: string;
+    fontPreviewProseLabel: string;
+    fontPreviewProseSample: string;
+    fontResetBtn: string;
     cloudSectionTitle: string;
     cloudEnabledLabel: string;
     cloudProtocolField: string;

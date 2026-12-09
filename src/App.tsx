@@ -18,6 +18,13 @@ import type { HeadingLevel } from './utils/codeLanguages';
 import type { ExtendedMarkdownInsertKind } from './utils/markdownOutline';
 import { escapeRegexLiteral } from './utils/regex/builder';
 import { DEFAULT_SEARCH_OPTIONS, type SearchOptions } from './utils/searchReplace';
+import {
+  applyFontSettingsToDocument,
+  loadFontSettings,
+  normalizeFontSettings,
+  saveFontSettings,
+  type FontSettings,
+} from './utils/fontSettings';
 
 const MermaidModal = lazy(() => import('./components/MermaidModal'));
 const SettingsModal = lazy(() => import('./components/SettingsModal'));
@@ -49,6 +56,17 @@ export default function App() {
     kind: 'image' | 'footnote';
     seq: number;
   } | null>(null);
+  const [fontSettings, setFontSettings] = useState<FontSettings>(() => loadFontSettings());
+
+  useEffect(() => {
+    applyFontSettingsToDocument(fontSettings);
+  }, [fontSettings]);
+
+  const handleChangeFontSettings = useCallback((next: FontSettings) => {
+    const normalized = normalizeFontSettings(next);
+    setFontSettings(normalized);
+    saveFontSettings(normalized);
+  }, []);
 
   const {
     setTabsState,
@@ -170,6 +188,7 @@ export default function App() {
     formatRemoteFailureMessage,
     editorRef,
     mermaidModalOpen,
+    fontSettings,
     onCloseTabSwitcher: handleCloseTabSwitcher,
     onStatusMessage: setStatusMessage,
   });
@@ -642,6 +661,8 @@ export default function App() {
               isOpen={settingsModalOpen}
               tabSize={tabSize}
               onChangeTabSize={handleChangeTabSize}
+              fontSettings={fontSettings}
+              onChangeFontSettings={handleChangeFontSettings}
               remoteSettings={remoteSettings}
               remoteCredentials={remoteCredentials}
               hasStoredEncryptedCredentials={hasStoredSecret}

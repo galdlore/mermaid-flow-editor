@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
+import { DEFAULT_FONT_SETTINGS } from '../utils/fontSettings';
 import {
   createDefaultRemoteSettings,
   createEmptyRemoteCredentials,
@@ -18,6 +19,8 @@ describe('SettingsModal', () => {
           isOpen
           tabSize={2}
           onChangeTabSize={onChangeTabSize}
+          fontSettings={DEFAULT_FONT_SETTINGS}
+          onChangeFontSettings={vi.fn()}
           remoteSettings={createDefaultRemoteSettings()}
           remoteCredentials={createEmptyRemoteCredentials()}
           hasStoredEncryptedCredentials={false}
@@ -72,6 +75,8 @@ describe('SettingsModal', () => {
           isOpen
           tabSize={2}
           onChangeTabSize={vi.fn()}
+          fontSettings={DEFAULT_FONT_SETTINGS}
+          onChangeFontSettings={vi.fn()}
           remoteSettings={{
             ...createDefaultRemoteSettings(),
             enabled: true,
@@ -99,5 +104,81 @@ describe('SettingsModal', () => {
       expect(onUnlockCredentials).toHaveBeenCalledWith('my-secret-key');
     });
     expect(await screen.findByText('認証情報のロックを解除しました。')).toBeInTheDocument();
+  });
+
+  it('allows selecting editor/prose font presets, custom font names, previewing, and resetting', () => {
+    const onChangeFontSettings = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider>
+        <SettingsModal
+          isOpen
+          tabSize={2}
+          onChangeTabSize={vi.fn()}
+          fontSettings={DEFAULT_FONT_SETTINGS}
+          onChangeFontSettings={onChangeFontSettings}
+          remoteSettings={createDefaultRemoteSettings()}
+          remoteCredentials={createEmptyRemoteCredentials()}
+          hasStoredEncryptedCredentials={false}
+          isCredentialsUnlocked={false}
+          onUnlockCredentials={vi.fn().mockResolvedValue(undefined)}
+          onClearStoredCredentials={vi.fn()}
+          onSaveSettings={vi.fn().mockResolvedValue(undefined)}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const resetBtn = screen.getByRole('button', { name: '標準に戻す' });
+    expect(resetBtn).toBeDisabled();
+
+    const editorFontSelect = screen.getByLabelText(/エディタ・コードブロックのフォント/);
+    fireEvent.change(editorFontSelect, { target: { value: 'custom' } });
+    expect(onChangeFontSettings).toHaveBeenLastCalledWith({
+      ...DEFAULT_FONT_SETTINGS,
+      editorPreset: 'custom',
+    });
+
+    const customFontState = {
+      ...DEFAULT_FONT_SETTINGS,
+      editorPreset: 'custom' as const,
+      editorCustomFont: 'JetBrains Mono',
+      prosePreset: 'match-editor' as const,
+    };
+
+    rerender(
+      <I18nProvider>
+        <SettingsModal
+          isOpen
+          tabSize={2}
+          onChangeTabSize={vi.fn()}
+          fontSettings={customFontState}
+          onChangeFontSettings={onChangeFontSettings}
+          remoteSettings={createDefaultRemoteSettings()}
+          remoteCredentials={createEmptyRemoteCredentials()}
+          hasStoredEncryptedCredentials={false}
+          isCredentialsUnlocked={false}
+          onUnlockCredentials={vi.fn().mockResolvedValue(undefined)}
+          onClearStoredCredentials={vi.fn()}
+          onSaveSettings={vi.fn().mockResolvedValue(undefined)}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const customInput = screen.getByLabelText(/カスタムフォント名（エディタ・コード用）/);
+    fireEvent.change(customInput, { target: { value: 'Fira Code' } });
+    expect(onChangeFontSettings).toHaveBeenLastCalledWith({
+      ...customFontState,
+      editorCustomFont: 'Fira Code',
+    });
+
+    expect(screen.getByTestId('font-preview-editor').style.fontFamily).toContain('JetBrains Mono');
+    expect(screen.getByTestId('font-preview-prose').style.fontFamily).toContain('JetBrains Mono');
+
+    const activeResetBtn = screen.getByRole('button', { name: '標準に戻す' });
+    expect(activeResetBtn).not.toBeDisabled();
+    fireEvent.click(activeResetBtn);
+    expect(onChangeFontSettings).toHaveBeenLastCalledWith(DEFAULT_FONT_SETTINGS);
   });
 });

@@ -2,6 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import '../styles/modal-dialogs.css';
 import { Check, KeyRound, Lock, ShieldCheck, Trash2, Wifi, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import {
+  DEFAULT_FONT_SETTINGS,
+  EDITOR_FONT_PRESETS,
+  PROSE_FONT_PRESETS,
+  isDefaultFontSettings,
+  resolveFontFamilies,
+  type EditorFontPreset,
+  type FontSettings,
+  type ProseFontPreset,
+} from '../utils/fontSettings';
 import { TAB_SIZE_OPTIONS, type TabSizeOption } from '../utils/markdownTabIndent';
 import {
   hasAnyCredentials,
@@ -23,6 +33,8 @@ export interface SettingsModalProps {
   isOpen: boolean;
   tabSize: TabSizeOption;
   onChangeTabSize: (nextSize: TabSizeOption) => void;
+  fontSettings: FontSettings;
+  onChangeFontSettings: (nextSettings: FontSettings) => void;
   remoteSettings: RemoteSaveSettings;
   remoteCredentials: RemoteCredentials;
   hasStoredEncryptedCredentials: boolean;
@@ -41,6 +53,8 @@ export default function SettingsModal({
   isOpen,
   tabSize,
   onChangeTabSize,
+  fontSettings,
+  onChangeFontSettings,
   remoteSettings,
   remoteCredentials,
   hasStoredEncryptedCredentials,
@@ -220,6 +234,9 @@ export default function SettingsModal({
     }
   };
 
+  const { editorFontFamily, proseFontFamily } = resolveFontFamilies(fontSettings);
+  const isDefaultFonts = isDefaultFontSettings(fontSettings);
+
   return (
     <div
       className="modal-backdrop"
@@ -250,7 +267,17 @@ export default function SettingsModal({
         <form className="settings-modal-form" onSubmit={(e) => void handleSubmit(e)}>
           <div className="settings-modal-body">
             <section className="settings-section">
-              <h3 className="settings-section-title">{t.settings.generalSectionTitle}</h3>
+              <div className="settings-section-header-row">
+                <h3 className="settings-section-title">{t.settings.generalSectionTitle}</h3>
+                <button
+                  type="button"
+                  className="settings-reset-btn"
+                  disabled={isDefaultFonts}
+                  onClick={() => onChangeFontSettings({ ...DEFAULT_FONT_SETTINGS })}
+                >
+                  {t.settings.fontResetBtn}
+                </button>
+              </div>
               <label className="settings-field">
                 <span className="settings-field-label">{t.settings.languageField}</span>
                 <select
@@ -282,6 +309,109 @@ export default function SettingsModal({
                 </select>
                 <span className="settings-field-hint">{t.settings.tabSizeHint}</span>
               </label>
+              <label className="settings-field">
+                <span className="settings-field-label">{t.settings.editorFontField}</span>
+                <select
+                  className="settings-input"
+                  value={fontSettings.editorPreset}
+                  onChange={(event) =>
+                    onChangeFontSettings({
+                      ...fontSettings,
+                      editorPreset: event.target.value as EditorFontPreset,
+                    })
+                  }
+                >
+                  {EDITOR_FONT_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {t.settings.editorFontOptions[preset]}
+                    </option>
+                  ))}
+                </select>
+                <span className="settings-field-hint">{t.settings.editorFontHint}</span>
+              </label>
+              {fontSettings.editorPreset === 'custom' && (
+                <label className="settings-field">
+                  <span className="settings-field-label">{t.settings.editorCustomFontField}</span>
+                  <input
+                    type="text"
+                    className="settings-input"
+                    value={fontSettings.editorCustomFont}
+                    placeholder={t.settings.editorCustomFontPlaceholder}
+                    onChange={(event) =>
+                      onChangeFontSettings({
+                        ...fontSettings,
+                        editorCustomFont: event.target.value,
+                      })
+                    }
+                  />
+                  <span className="settings-field-hint">{t.settings.customFontHint}</span>
+                </label>
+              )}
+              <label className="settings-field">
+                <span className="settings-field-label">{t.settings.proseFontField}</span>
+                <select
+                  className="settings-input"
+                  value={fontSettings.prosePreset}
+                  onChange={(event) =>
+                    onChangeFontSettings({
+                      ...fontSettings,
+                      prosePreset: event.target.value as ProseFontPreset,
+                    })
+                  }
+                >
+                  {PROSE_FONT_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>
+                      {t.settings.proseFontOptions[preset]}
+                    </option>
+                  ))}
+                </select>
+                <span className="settings-field-hint">{t.settings.proseFontHint}</span>
+              </label>
+              {fontSettings.prosePreset === 'custom' && (
+                <label className="settings-field">
+                  <span className="settings-field-label">{t.settings.proseCustomFontField}</span>
+                  <input
+                    type="text"
+                    className="settings-input"
+                    value={fontSettings.proseCustomFont}
+                    placeholder={t.settings.proseCustomFontPlaceholder}
+                    onChange={(event) =>
+                      onChangeFontSettings({
+                        ...fontSettings,
+                        proseCustomFont: event.target.value,
+                      })
+                    }
+                  />
+                  <span className="settings-field-hint">{t.settings.customFontHint}</span>
+                </label>
+              )}
+              <div className="settings-font-preview">
+                <div className="settings-font-preview-title">{t.settings.fontPreviewTitle}</div>
+                <div className="settings-font-preview-row">
+                  <span className="settings-font-preview-label">
+                    {t.settings.fontPreviewEditorLabel}
+                  </span>
+                  <div
+                    className="settings-font-preview-sample"
+                    data-testid="font-preview-editor"
+                    style={{ fontFamily: editorFontFamily }}
+                  >
+                    {t.settings.fontPreviewEditorSample}
+                  </div>
+                </div>
+                <div className="settings-font-preview-row">
+                  <span className="settings-font-preview-label">
+                    {t.settings.fontPreviewProseLabel}
+                  </span>
+                  <div
+                    className="settings-font-preview-sample"
+                    data-testid="font-preview-prose"
+                    style={{ fontFamily: proseFontFamily }}
+                  >
+                    {t.settings.fontPreviewProseSample}
+                  </div>
+                </div>
+              </div>
             </section>
 
             <section className="settings-section">

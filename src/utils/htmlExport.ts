@@ -1,9 +1,16 @@
 import { getTabBaseFileName } from './documentTabs.ts';
+import {
+  DEFAULT_EDITOR_FONT_FAMILY,
+  DEFAULT_PROSE_FONT_FAMILY,
+  sanitizeCssFontFamilyValue,
+} from './fontSettings.ts';
 
 export interface ExportHtmlDocumentOptions {
   title: string;
   lang: 'ja' | 'en';
   bodyHtml: string;
+  proseFontFamily?: string;
+  editorFontFamily?: string;
 }
 
 const EXPORT_DOCUMENT_STYLES = `
@@ -28,7 +35,7 @@ body {
   padding: 0;
   background-color: var(--bg-page);
   color: var(--text-primary);
-  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  font-family: var(--font-prose);
   line-height: 1.7;
 }
 
@@ -43,6 +50,7 @@ body {
 }
 
 .markdown-preview-body {
+  font-family: var(--font-prose);
   font-size: 15px;
   line-height: 1.7;
   color: var(--text-primary);
@@ -137,7 +145,7 @@ body {
   padding: 2px 6px;
   border-radius: 4px;
   background-color: #f1f5f9;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-editor);
   font-size: 0.9em;
 }
 
@@ -161,7 +169,7 @@ body {
   border: 1px solid var(--border-color);
   border-radius: 8px;
   overflow-x: auto;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-editor);
   font-size: 13px;
 }
 
@@ -186,7 +194,7 @@ body {
 
 .markdown-code-lang-badge {
   color: var(--text-secondary);
-  font-family: "Consolas", monospace;
+  font-family: var(--font-editor);
   font-size: 11px;
   font-weight: 600;
 }
@@ -526,9 +534,25 @@ export function buildExportHtmlDocument({
   title,
   lang,
   bodyHtml,
+  proseFontFamily,
+  editorFontFamily,
 }: ExportHtmlDocumentOptions): string {
   const safeLang = lang === 'en' ? 'en' : 'ja';
   const safeTitle = escapeHtml(title.trim() || 'document');
+  const safeProseFont = sanitizeCssFontFamilyValue(
+    proseFontFamily ?? '',
+    DEFAULT_PROSE_FONT_FAMILY
+  );
+  const safeEditorFont = sanitizeCssFontFamilyValue(
+    editorFontFamily ?? '',
+    DEFAULT_EDITOR_FONT_FAMILY
+  );
+  const fontVariablesCss = [
+    ':root {',
+    `  --font-prose: ${safeProseFont};`,
+    `  --font-editor: ${safeEditorFont};`,
+    '}',
+  ].join('\n');
 
   return [
     '<!DOCTYPE html>',
@@ -538,6 +562,7 @@ export function buildExportHtmlDocument({
     '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
     `  <title>${safeTitle}</title>`,
     '  <style>',
+    fontVariablesCss,
     EXPORT_DOCUMENT_STYLES,
     '  </style>',
     '</head>',

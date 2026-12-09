@@ -37,6 +37,11 @@ import {
   buildPdfFileName,
 } from '../utils/htmlExport';
 import {
+  DEFAULT_FONT_SETTINGS,
+  resolveFontFamilies,
+  type FontSettings,
+} from '../utils/fontSettings';
+import {
   saveMarkdownToRemote,
   type RemoteCredentials,
   type RemoteRequestResult,
@@ -158,6 +163,7 @@ export interface UseLocalFileActionsOptions {
   formatRemoteFailureMessage: (result: RemoteRequestResult) => string;
   editorRef: RefObject<MarkdownEditorHandle>;
   mermaidModalOpen: boolean;
+  fontSettings?: FontSettings;
   onCloseTabSwitcher: () => void;
   onStatusMessage: (message: string | null) => void;
 }
@@ -177,6 +183,7 @@ export function useLocalFileActions({
   formatRemoteFailureMessage,
   editorRef,
   mermaidModalOpen,
+  fontSettings,
   onCloseTabSwitcher,
   onStatusMessage,
 }: UseLocalFileActionsOptions) {
@@ -507,10 +514,15 @@ export function useLocalFileActions({
       const bodyHtml = (await editorRef.current?.getExportablePreviewHtmlAsync()) ?? '';
       const documentTitle = buildExportDocumentTitle(activeTab.filePath, activeDisplayTitle);
       const suggestedFileName = buildHtmlFileName(activeTab.filePath, activeDisplayTitle);
+      const { proseFontFamily, editorFontFamily } = resolveFontFamilies(
+        fontSettings ?? DEFAULT_FONT_SETTINGS
+      );
       const htmlDocument = buildExportHtmlDocument({
         title: documentTitle,
         lang,
         bodyHtml,
+        proseFontFamily,
+        editorFontFamily,
       });
 
       const result = await saveHtmlFile(htmlDocument, suggestedFileName);
@@ -525,7 +537,7 @@ export function useLocalFileActions({
       const msg = err instanceof Error ? err.message : t.app.statusExportHtmlError;
       onStatusMessage(msg);
     }
-  }, [activeDisplayTitle, activeTab.filePath, editorRef, lang, onStatusMessage, t]);
+  }, [activeDisplayTitle, activeTab.filePath, editorRef, fontSettings, lang, onStatusMessage, t]);
 
   const handleExportPdf = useCallback(async () => {
     let keepMountedForPrintDialog = false;

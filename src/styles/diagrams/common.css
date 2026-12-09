@@ -490,7 +490,7 @@
 
 .modal-generated-code {
   margin: 0;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-editor);
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-primary);

@@ -40,3 +40,19 @@ test('buildExportHtmlDocument produces standalone HTML with escaped title and em
   assert.match(html, /\.katex-html/);
   assert.match(html, /<article class="markdown-preview-body">[\s\S]*<h1>見出し<\/h1>/);
 });
+
+test('buildExportHtmlDocument embeds sanitized custom font variables', () => {
+  const html = buildExportHtmlDocument({
+    title: 'Fonts',
+    lang: 'en',
+    bodyHtml: '<p>Hello <code>world</code></p>',
+    proseFontFamily: '"BIZ UDPGothic", sans-serif</style><script>',
+    editorFontFamily: 'JetBrains Mono; color: red',
+  });
+
+  assert.match(html, /--font-prose: "BIZ UDPGothic", "sans-serifstylescript"/);
+  assert.match(html, /--font-editor: "JetBrains Mono color: red"|"JetBrains Mono color red"/);
+  assert.doesNotMatch(html, /<\/style><script>/);
+  assert.match(html, /font-family: var\(--font-prose\)/);
+  assert.match(html, /font-family: var\(--font-editor\)/);
+});
