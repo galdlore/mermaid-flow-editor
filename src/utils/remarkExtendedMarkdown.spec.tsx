@@ -12,6 +12,7 @@ import {
   remarkSafeDetails,
   remarkTocAndHeadingIds,
 } from './remarkExtendedMarkdown';
+import { remarkTableCellBr } from './remarkTableCellBr';
 
 describe('markdownOutline & remarkExtendedMarkdown', () => {
   it('extracts headings outside fenced code blocks and generates unique slugs', () => {
@@ -212,5 +213,33 @@ describe('markdownOutline & remarkExtendedMarkdown', () => {
     expect(detailsEls[0].querySelector('summary')?.textContent).toBe('外側');
     expect(detailsEls[1].querySelector('summary')?.textContent).toBe('内側');
     expect(container.querySelector('[onclick]')).toBeNull();
+  });
+
+  it('renders <br> in paragraphs and standalone lines safely without rendering raw HTML', () => {
+    const md = [
+      '1行目<br>',
+      '2行目',
+      '',
+      '<br>',
+      '',
+      '末尾<br/>付き',
+      '',
+      '<script>alert(1)</script>',
+      '',
+      '| 見出し |',
+      '| --- |',
+      '| セル1<br>セル2 |',
+    ].join('\n');
+
+    const { container } = render(
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkTableCellBr]}>
+        {md}
+      </ReactMarkdown>
+    );
+
+    expect(container.querySelectorAll('br').length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelector('script')).toBeNull();
+    expect(container.textContent).not.toContain('\\');
+    expect(container.querySelector('td')?.querySelectorAll('br')).toHaveLength(1);
   });
 });

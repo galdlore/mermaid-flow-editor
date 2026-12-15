@@ -643,7 +643,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       const textarea = textareaRef.current;
       const cursorPos = textarea ? textarea.selectionStart : value.length;
       const inTable = Boolean(detectMarkdownTableAtCursor(value, cursorPos));
-      insertAtTextareaCursor(inTable ? '<br>' : '\\\n');
+      insertAtTextareaCursor(inTable ? '<br>' : '<br>\n');
     };
 
     const insertTextareaBlockSnippet = (blockContent: string): void => {
@@ -1021,6 +1021,18 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
           event.shiftKey
         );
         applyEdit(result.nextValue, result.nextStart, result.nextEnd);
+        return;
+      }
+
+      if (
+        event.key === 'Enter' &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        insertTextareaLineBreak();
         return;
       }
 

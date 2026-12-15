@@ -432,20 +432,30 @@ describe('MarkdownEditor split mode keyboard editing', () => {
     fireEvent.keyDown(textarea, { key: '\\', ctrlKey: true });
     expect(textarea.value.startsWith('Title')).toBe(true);
 
-    // 段落内で insertLineBreak を呼ぶと \\\n が入る
+    // 段落内で insertLineBreak を呼ぶと <br>\n が入る
     textarea.setSelectionRange(5, 5);
     act(() => {
       editorRef.current?.insertLineBreak();
     });
-    expect(textarea.value.startsWith('Title\\\n')).toBe(true);
+    expect(textarea.value.startsWith('Title<br>\n')).toBe(true);
 
-    // テーブル内で insertLineBreak を呼ぶと <br> が入る
+    // Shift+Enter でも段落内に <br>\n が入る
+    textarea.setSelectionRange('Title<br>\n'.length, 'Title<br>\n'.length);
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    expect(textarea.value.startsWith('Title<br>\n<br>\n')).toBe(true);
+
+    // テーブル内で insertLineBreak と Shift+Enter を呼ぶと <br> が入る
     const cellPos = textarea.value.indexOf('c1') + 2;
     textarea.setSelectionRange(cellPos, cellPos);
     act(() => {
       editorRef.current?.insertLineBreak();
     });
     expect(textarea.value).toContain('| c1<br> | c2 |');
+
+    const cellPos2 = textarea.value.indexOf('c1<br>') + 'c1<br>'.length;
+    textarea.setSelectionRange(cellPos2, cellPos2);
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    expect(textarea.value).toContain('| c1<br><br> | c2 |');
   });
 });
 
