@@ -1,5 +1,4 @@
 @echo off
-chcp 65001 > nul
 setlocal
 
 set "PROG_ID=MermaidMarkdownEditor.Document"
@@ -19,5 +18,5 @@ reg delete "HKCU\Software\Classes\Applications\mermaid-markdown-editor.exe" /f >
 
 powershell -NoProfile -Command "$code='[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);'; $t=Add-Type -MemberDefinition $code -Name WinShell -Namespace WailsAssoc -PassThru; $t::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)" > nul 2>&1
 
-echo .md および .markdown の関連付け設定を解除しました。
+echo Removed .md and .markdown file association settings.
 pause

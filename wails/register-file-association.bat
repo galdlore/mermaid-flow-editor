@@ -1,5 +1,4 @@
 @echo off
-chcp 65001 > nul
 setlocal
 
 set "EXE_PATH=%~dp0mermaid-markdown-editor.exe"
@@ -7,8 +6,8 @@ if not exist "%EXE_PATH%" (
   set "EXE_PATH=%~dp0build\bin\mermaid-markdown-editor.exe"
 )
 if not exist "%EXE_PATH%" (
-  echo 実行ファイルが見つかりません: %~dp0mermaid-markdown-editor.exe
-  echo 配布ZIPを同じフォルダに展開するか、ルートフォルダの wailsbuild.bat または npm run build:wails を実行してください。
+  echo Executable not found: %~dp0mermaid-markdown-editor.exe
+  echo Extract the portable ZIP into the same folder, or run wailsbuild.bat / npm run build:wails first.
   pause
   exit /b 1
 )
@@ -30,6 +29,6 @@ reg add "HKCU\Software\Classes\Applications\mermaid-markdown-editor.exe\Supporte
 
 powershell -NoProfile -Command "$code='[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);'; $t=Add-Type -MemberDefinition $code -Name WinShell -Namespace WailsAssoc -PassThru; $t::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)" > nul 2>&1
 
-echo .md および .markdown を %EXE_PATH% に関連付けました。
-echo Windows 11 で既存アプリが優先される場合は、.md を右クリックして「プログラムから開く」から Mermaid Markdown Editor を選択してください。
+echo Associated .md and .markdown with: %EXE_PATH%
+echo If Windows 11 keeps another default app, right-click a .md file, choose "Open with", and select Mermaid Markdown Editor.
 pause
