@@ -1,6 +1,6 @@
 {
   "name": "mermaid-gui-markdown-editor",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "private": true,
   "description": "Windows 11 GUI Markdown and Mermaid Editor",
   "main": "dist-electron/main.js",
@@ -11,6 +11,8 @@
     "compile:chrome": "tsc -p tsconfig.chrome.json",
     "build": "tsc --noEmit && npm run compile:electron && vite build",
     "build:extension": "tsc --noEmit && vite build && npm run compile:chrome && node dist-chrome/build-extension.js",
+    "build:wails": "tsc --noEmit && vite build && node wails/sync-frontend.mjs && node wails/run-wails-build.mjs",
+    "test:wails": "node -e \"const { execFileSync } = require('node:child_process'); execFileSync('go', ['test', './...'], { cwd: 'wails', stdio: 'inherit' });\"",
     "dist": "npm run build && electron-builder --publish never",
     "test:unit": "node --test \"src/utils/*.test.ts\"",
     "test:ui": "vitest run",

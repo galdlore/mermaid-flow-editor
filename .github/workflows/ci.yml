@@ -38,3 +38,49 @@ jobs:
 
       - name: Run Chrome extension package build
         run: npm run build:extension
+
+  wails-windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'wails/go.mod'
+          cache-dependency-path: 'wails/go.sum'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Wails CLI
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
+          $goBin = Join-Path (go env GOPATH) "bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $goBin
+
+      - name: Run Wails Go tests
+        run: npm run test:wails
+
+      - name: Build Wails Windows binary
+        run: npm run build:wails
+
+      - name: Verify Wails output binary
+        shell: pwsh
+        run: |
+          $exePath = "wails/build/bin/mermaid-markdown-editor.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Wails binary was not found: $exePath"
+          }
+          $item = Get-Item $exePath
+          Write-Host ("Wails binary verified: {0} ({1:N2} MB)" -f $item.FullName, ($item.Length / 1MB))

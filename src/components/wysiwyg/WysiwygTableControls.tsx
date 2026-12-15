@@ -77,6 +77,7 @@ export default function WysiwygTableControls({
         <div className="wysiwyg-table-controls" aria-hidden={false}>
           <button
             type="button"
+            tabIndex={-1}
             data-testid="wysiwyg-table-row-handle"
             className={`wysiwyg-table-handle wysiwyg-table-row-handle ${
               menu?.kind === 'row' ? 'is-open' : ''
@@ -92,6 +93,7 @@ export default function WysiwygTableControls({
 
           <button
             type="button"
+            tabIndex={-1}
             data-testid="wysiwyg-table-col-handle"
             className={`wysiwyg-table-handle wysiwyg-table-col-handle ${
               menu?.kind === 'col' ? 'is-open' : ''
@@ -107,6 +109,7 @@ export default function WysiwygTableControls({
 
           <button
             type="button"
+            tabIndex={-1}
             data-testid="wysiwyg-table-quick-add-row"
             className="wysiwyg-table-quick-add wysiwyg-table-quick-add-row"
             style={{
@@ -124,6 +127,7 @@ export default function WysiwygTableControls({
 
           <button
             type="button"
+            tabIndex={-1}
             data-testid="wysiwyg-table-quick-add-col"
             className="wysiwyg-table-quick-add wysiwyg-table-quick-add-col"
             style={{

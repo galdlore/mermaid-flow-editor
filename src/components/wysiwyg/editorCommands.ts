@@ -1,9 +1,12 @@
 import type { MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
 import { Editor, editorViewCtx } from '@milkdown/kit/core';
+import type { Ctx } from '@milkdown/kit/ctx';
 import {
   blockquoteSchema,
+  bulletListSchema,
   codeBlockSchema,
   createCodeBlockCommand,
+  hardbreakSchema,
   headingSchema,
   hrSchema,
   htmlSchema,
@@ -11,6 +14,7 @@ import {
   insertImageCommand,
   linkSchema,
   listItemSchema,
+  orderedListSchema,
   paragraphSchema,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -25,9 +29,12 @@ import {
   insertTableCommand,
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm';
-import { setBlockType } from '@milkdown/kit/prose/commands';
-import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { lift, setBlockType, splitBlock, wrapIn } from '@milkdown/kit/prose/commands';
+import { Fragment, type Node as ProseNode, type NodeType } from '@milkdown/kit/prose/model';
+import { liftListItem } from '@milkdown/kit/prose/schema-list';
+import { type EditorState, TextSelection } from '@milkdown/kit/prose/state';
+import { isInTable } from '@milkdown/kit/prose/tables';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { callCommand } from '@milkdown/kit/utils';
 import { normalizeCodeLanguage, type HeadingLevel } from '../../utils/codeLanguages';
 import type { ExtendedMarkdownInsertKind } from '../../utils/markdownOutline';
@@ -40,6 +47,7 @@ import {
   syncWysiwygSearch,
   type WysiwygSearchSummary,
 } from './searchPlugin';
+import { insertCellHardBreak } from './tableActions';
 import type { WysiwygEditorHandle } from './types';
 
 export interface CreateWysiwygHandleDeps {
@@ -53,6 +61,250 @@ export interface CreateWysiwygHandleDeps {
     options: SearchOptions;
     activeIndex?: number;
   } | null>;
+}
+
+interface EnclosingListContext {
+  itemDepth: number;
+  itemPos: number;
+  itemNode: ProseNode;
+  listDepth: number;
+  listPos: number;
+  listNode: ProseNode;
+  isNested: boolean;
+}
+
+const CONTAINER_BOUNDARY_NAMES = new Set([
+  'table_cell',
+  'table_header',
+  'footnote_definition',
+]);
+
+function findEnclosingListContext(
+  state: EditorState,
+  listItemType: NodeType
+): EnclosingListContext | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d -= 1) {
+    const node = $from.node(d);
+    if (CONTAINER_BOUNDARY_NAMES.has(node.type.name)) {
+      break;
+    }
+    if (node.type === listItemType) {
+      const listDepth = d - 1;
+      if (listDepth < 1) {
+        return null;
+      }
+      const listNode = $from.node(listDepth);
+      if (
+        listNode.type.name !== 'bullet_list' &&
+        listNode.type.name !== 'ordered_list'
+      ) {
+        return null;
+      }
+      let isNested = false;
+      for (let ad = listDepth - 1; ad > 0; ad -= 1) {
+        const ancestor = $from.node(ad);
+        if (CONTAINER_BOUNDARY_NAMES.has(ancestor.type.name)) {
+          break;
+        }
+        if (ancestor.type === listItemType) {
+          isNested = true;
+          break;
+        }
+      }
+      return {
+        itemDepth: d,
+        itemPos: $from.before(d),
+        itemNode: node,
+        listDepth,
+        listPos: $from.before(listDepth),
+        listNode,
+        isNested,
+      };
+    }
+  }
+  return null;
+}
+
+function collectSelectedListItems(
+  state: EditorState,
+  listItemType: NodeType
+): Array<{ pos: number; node: ProseNode }> {
+  const { selection } = state;
+  if (selection.empty) {
+    const ctx = findEnclosingListContext(state, listItemType);
+    return ctx ? [{ pos: ctx.itemPos, node: ctx.itemNode }] : [];
+  }
+
+  const listCtx = findEnclosingListContext(state, listItemType);
+  if (!listCtx) {
+    return [];
+  }
+
+  const items: Array<{ pos: number; node: ProseNode }> = [];
+  const { from, to } = selection;
+  let childPos = listCtx.listPos + 1;
+  for (let i = 0; i < listCtx.listNode.childCount; i += 1) {
+    const child = listCtx.listNode.child(i);
+    const childEnd = childPos + child.nodeSize;
+    if (child.type === listItemType && childEnd > from && childPos < to) {
+      items.push({ pos: childPos, node: child });
+    }
+    childPos = childEnd;
+  }
+  if (items.length === 0) {
+    items.push({ pos: listCtx.itemPos, node: listCtx.itemNode });
+  }
+  return items;
+}
+
+function ensureParagraphForList(ctx: Ctx, view: EditorView): void {
+  const headingType = headingSchema.type(ctx);
+  const codeBlockType = codeBlockSchema.type(ctx);
+  const paragraphType = paragraphSchema.type(ctx);
+  const { from, to, $from } = view.state.selection;
+  let needsParagraph =
+    $from.parent.type === headingType || $from.parent.type === codeBlockType;
+
+  if (!needsParagraph && from !== to) {
+    view.state.doc.nodesBetween(from, to, (node) => {
+      if (node.type === headingType || node.type === codeBlockType) {
+        needsParagraph = true;
+        return false;
+      }
+      return true;
+    });
+  }
+
+  if (needsParagraph) {
+    setBlockType(paragraphType)(view.state, view.dispatch);
+  }
+}
+
+function convertEnclosingListType(
+  ctx: Ctx,
+  view: EditorView,
+  targetListType: NodeType
+): boolean {
+  const itemType = listItemSchema.type(ctx);
+  const listCtx = findEnclosingListContext(view.state, itemType);
+  if (!listCtx || listCtx.listNode.type === targetListType) {
+    return false;
+  }
+
+  const isOrdered = targetListType.name === 'ordered_list';
+  const { $from, $to } = view.state.selection;
+  const listStart = listCtx.listPos + 1;
+  const listEnd = listCtx.listPos + listCtx.listNode.nodeSize - 1;
+  const selectionInsideList = $from.pos >= listStart && $to.pos <= listEnd;
+  const startIdx = selectionInsideList ? $from.index(listCtx.listDepth) : 0;
+  const endIdx = selectionInsideList
+    ? $to.index(listCtx.listDepth)
+    : listCtx.listNode.childCount - 1;
+  const coversAllItems =
+    startIdx === 0 && endIdx === listCtx.listNode.childCount - 1;
+
+  if (coversAllItems || listCtx.isNested) {
+    const targetAttrs = isOrdered
+      ? { order: 1, spread: listCtx.listNode.attrs.spread }
+      : { spread: listCtx.listNode.attrs.spread };
+    let tr = view.state.tr.setNodeMarkup(
+      listCtx.listPos,
+      targetListType,
+      targetAttrs
+    );
+    let childPos = listCtx.listPos + 1;
+    for (let i = 0; i < listCtx.listNode.childCount; i += 1) {
+      const child = listCtx.listNode.child(i);
+      if (child.type === itemType) {
+        tr = tr.setNodeMarkup(childPos, undefined, {
+          ...child.attrs,
+          checked: null,
+          listType: isOrdered ? 'ordered' : 'bullet',
+          label: isOrdered ? `${i + 1}.` : '•',
+        });
+      }
+      childPos += child.nodeSize;
+    }
+    view.dispatch(tr.scrollIntoView());
+    return true;
+  }
+
+  if (!liftListItem(itemType)(view.state, view.dispatch)) {
+    return false;
+  }
+  if (!wrapIn(targetListType)(view.state, view.dispatch)) {
+    return false;
+  }
+  const wrappedItems = collectSelectedListItems(view.state, itemType);
+  if (wrappedItems.length > 0) {
+    let tr = view.state.tr;
+    wrappedItems.forEach((item, idx) => {
+      tr = tr.setNodeMarkup(item.pos, undefined, {
+        ...item.node.attrs,
+        checked: null,
+        listType: isOrdered ? 'ordered' : 'bullet',
+        label: isOrdered ? `${idx + 1}.` : '•',
+      });
+    });
+    view.dispatch(tr.scrollIntoView());
+  }
+  return true;
+}
+
+/**
+ * 選択範囲または現在ブロックのインラインマーク・ブロック書式を解除して標準の段落へ戻す。
+ */
+export function clearWysiwygFormatting(ctx: Ctx, view: EditorView): void {
+  const paragraphType = paragraphSchema.type(ctx);
+  const itemType = listItemSchema.type(ctx);
+  const blockquoteType = blockquoteSchema.type(ctx);
+
+  const { selection } = view.state;
+  if (selection instanceof TextSelection) {
+    const markFrom = selection.empty ? selection.$from.start() : selection.from;
+    const markTo = selection.empty ? selection.$from.end() : selection.to;
+    let tr = view.state.tr;
+    if (markTo > markFrom) {
+      tr = tr.removeMark(markFrom, markTo);
+    }
+    tr = tr.setStoredMarks([]);
+    view.dispatch(tr);
+  }
+
+  setBlockType(paragraphType)(view.state, view.dispatch);
+
+  for (let i = 0; i < 12; i += 1) {
+    const { $from } = view.state.selection;
+    let containerType: 'list_item' | 'blockquote' | null = null;
+    for (let d = $from.depth; d > 0; d -= 1) {
+      const node = $from.node(d);
+      if (CONTAINER_BOUNDARY_NAMES.has(node.type.name)) {
+        break;
+      }
+      if (node.type === itemType) {
+        containerType = 'list_item';
+        break;
+      }
+      if (node.type === blockquoteType) {
+        containerType = 'blockquote';
+        break;
+      }
+    }
+    if (!containerType) {
+      break;
+    }
+    const lifted =
+      containerType === 'list_item'
+        ? liftListItem(itemType)(view.state, view.dispatch)
+        : lift(view.state, view.dispatch);
+    if (!lifted) {
+      break;
+    }
+  }
+
+  setBlockType(paragraphType)(view.state, view.dispatch);
+  view.dispatch(view.state.tr.setStoredMarks([]).scrollIntoView());
 }
 
 export function createWysiwygImperativeHandle({
@@ -80,12 +332,21 @@ export function createWysiwygImperativeHandle({
           const view = ctx.get(editorViewCtx);
           const headingType = headingSchema.type(ctx);
           const paragraphType = paragraphSchema.type(ctx);
+          const itemType = listItemSchema.type(ctx);
           const { $from } = view.state.selection;
           if ($from.parent.type === headingType && $from.parent.attrs.level === level) {
             setBlockType(paragraphType)(view.state, view.dispatch);
-          } else {
-            setBlockType(headingType, { level })(view.state, view.dispatch);
+            return;
           }
+          for (let i = 0; i < 10; i += 1) {
+            if (!findEnclosingListContext(view.state, itemType)) {
+              break;
+            }
+            if (!liftListItem(itemType)(view.state, view.dispatch)) {
+              break;
+            }
+          }
+          setBlockType(headingType, { level })(view.state, view.dispatch);
         });
       });
     },
@@ -111,6 +372,14 @@ export function createWysiwygImperativeHandle({
     applyInlineCode() {
       runWithFocus((editor) => {
         editor.action(callCommand(toggleInlineCodeCommand.key));
+      });
+    },
+
+    clearFormatting() {
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          clearWysiwygFormatting(ctx, ctx.get(editorViewCtx));
+        });
       });
     },
 
@@ -173,13 +442,60 @@ export function createWysiwygImperativeHandle({
 
     applyBulletList() {
       runWithFocus((editor) => {
-        editor.action(callCommand(wrapInBulletListCommand.key));
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          ensureParagraphForList(ctx, view);
+          const itemType = listItemSchema.type(ctx);
+          const bulletType = bulletListSchema.type(ctx);
+          const listCtx = findEnclosingListContext(view.state, itemType);
+          if (listCtx) {
+            if (listCtx.listNode.type === bulletType) {
+              const selectedItems = collectSelectedListItems(view.state, itemType);
+              const hasTask = selectedItems.some(
+                (item) => item.node.attrs.checked != null
+              );
+              if (hasTask) {
+                let tr = view.state.tr;
+                for (const item of selectedItems) {
+                  tr = tr.setNodeMarkup(item.pos, undefined, {
+                    ...item.node.attrs,
+                    checked: null,
+                    listType: 'bullet',
+                    label: '•',
+                  });
+                }
+                view.dispatch(tr.scrollIntoView());
+              } else {
+                liftListItem(itemType)(view.state, view.dispatch);
+              }
+              return;
+            }
+            convertEnclosingListType(ctx, view, bulletType);
+            return;
+          }
+          callCommand(wrapInBulletListCommand.key)(ctx);
+        });
       });
     },
 
     applyOrderedList() {
       runWithFocus((editor) => {
-        editor.action(callCommand(wrapInOrderedListCommand.key));
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          ensureParagraphForList(ctx, view);
+          const itemType = listItemSchema.type(ctx);
+          const orderedType = orderedListSchema.type(ctx);
+          const listCtx = findEnclosingListContext(view.state, itemType);
+          if (listCtx) {
+            if (listCtx.listNode.type === orderedType) {
+              liftListItem(itemType)(view.state, view.dispatch);
+              return;
+            }
+            convertEnclosingListType(ctx, view, orderedType);
+            return;
+          }
+          callCommand(wrapInOrderedListCommand.key)(ctx);
+        });
       });
     },
 
@@ -187,32 +503,30 @@ export function createWysiwygImperativeHandle({
       runWithFocus((editor) => {
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
+          ensureParagraphForList(ctx, view);
           const itemType = listItemSchema.type(ctx);
-          const findListItemDepth = (): number => {
-            const { $from } = view.state.selection;
-            for (let d = $from.depth; d > 0; d -= 1) {
-              if ($from.node(d).type === itemType) {
-                return d;
-              }
-            }
-            return -1;
-          };
-
-          if (findListItemDepth() < 0) {
+          const bulletType = bulletListSchema.type(ctx);
+          const listCtx = findEnclosingListContext(view.state, itemType);
+          if (listCtx && listCtx.listNode.type !== bulletType) {
+            convertEnclosingListType(ctx, view, bulletType);
+          } else if (!listCtx) {
             callCommand(wrapInBulletListCommand.key)(ctx);
           }
 
-          const depth = findListItemDepth();
-          if (depth > 0) {
-            const pos = view.state.selection.$from.before(depth);
-            const node = view.state.selection.$from.node(depth);
-            const nextChecked = node.attrs.checked == null ? false : null;
-            view.dispatch(
-              view.state.tr.setNodeMarkup(pos, undefined, {
-                ...node.attrs,
-                checked: nextChecked,
-              })
+          const selectedItems = collectSelectedListItems(view.state, itemType);
+          if (selectedItems.length > 0) {
+            const hasUncheckedTaskAttr = selectedItems.some(
+              (item) => item.node.attrs.checked == null
             );
+            const nextChecked = hasUncheckedTaskAttr ? false : null;
+            let tr = view.state.tr;
+            for (const item of selectedItems) {
+              tr = tr.setNodeMarkup(item.pos, undefined, {
+                ...item.node.attrs,
+                checked: nextChecked,
+              });
+            }
+            view.dispatch(tr.scrollIntoView());
           }
         });
       });
@@ -220,7 +534,30 @@ export function createWysiwygImperativeHandle({
 
     applyQuote() {
       runWithFocus((editor) => {
-        editor.action(callCommand(wrapInBlockquoteCommand.key));
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          const blockquoteType = blockquoteSchema.type(ctx);
+          const { $from } = view.state.selection;
+          let directBlockquote = false;
+          for (let d = $from.depth - 1; d > 0; d -= 1) {
+            const node = $from.node(d);
+            if (
+              node.type.name === 'list_item' ||
+              CONTAINER_BOUNDARY_NAMES.has(node.type.name)
+            ) {
+              break;
+            }
+            if (node.type === blockquoteType) {
+              directBlockquote = true;
+              break;
+            }
+          }
+          if (directBlockquote) {
+            lift(view.state, view.dispatch);
+            return;
+          }
+          callCommand(wrapInBlockquoteCommand.key)(ctx);
+        });
       });
     },
 
@@ -288,6 +625,40 @@ export function createWysiwygImperativeHandle({
           const afterRefPos = Math.min(insertPos + refNode.nodeSize, tr.doc.content.size);
           tr = tr.setSelection(TextSelection.near(tr.doc.resolve(afterRefPos)));
           view.dispatch(tr.scrollIntoView());
+        });
+      });
+    },
+
+    insertLineBreak() {
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          const codeBlockType = codeBlockSchema.type(ctx);
+          const headingType = headingSchema.type(ctx);
+          const { $from } = view.state.selection;
+
+          if ($from.parent.type === codeBlockType) {
+            view.dispatch(view.state.tr.insertText('\n').scrollIntoView());
+            return;
+          }
+
+          if ($from.parent.type === headingType) {
+            splitBlock(view.state, view.dispatch);
+            return;
+          }
+
+          if (isInTable(view.state)) {
+            insertCellHardBreak(ctx, view);
+            return;
+          }
+
+          const hardbreakNode = hardbreakSchema.type(ctx).create();
+          view.dispatch(
+            view.state.tr
+              .setMeta('hardbreak', true)
+              .replaceSelectionWith(hardbreakNode, false)
+              .scrollIntoView()
+          );
         });
       });
     },

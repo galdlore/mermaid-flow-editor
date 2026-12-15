@@ -30,6 +30,7 @@ import {
 } from '../utils/wysiwygBlockActions';
 import WysiwygEditor, {
   createExitEmptyContainerOnBackspacePlugin,
+  createTabAndListInteractionPlugin,
   type WysiwygEditorHandle,
 } from './WysiwygEditor';
 import {
@@ -87,6 +88,54 @@ async function createTestEditor(markdown: string): Promise<Editor> {
 
   activeEditors.push(editor);
   return editor;
+}
+
+async function createTestEditorWithTab(
+  markdown: string,
+  options?: { tabSize?: number; onClearFormatting?: () => void }
+): Promise<Editor> {
+  const mountEl = document.createElement('div');
+  document.body.appendChild(mountEl);
+
+  const editor = await Editor.make()
+    .config((ctx) => {
+      ctx.set(rootCtx, mountEl);
+      ctx.set(defaultValueCtx, markdown);
+    })
+    .use(commonmark)
+    .use(gfm)
+    .use(history)
+    .use(listener)
+    .use(createExitEmptyContainerOnBackspacePlugin())
+    .use(
+      createTabAndListInteractionPlugin({
+        isSlashMenuOpen: () => false,
+        getTabSize: () => options?.tabSize ?? 2,
+        onClearFormatting: () => options?.onClearFormatting?.(),
+        onAfterMutated: () => {},
+      })
+    )
+    .create();
+
+  activeEditors.push(editor);
+  return editor;
+}
+
+function dispatchKeyEvent(
+  view: EditorView,
+  key: string,
+  init: KeyboardEventInit = {}
+): { handled: boolean; defaultPrevented: boolean } {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  const handled = Boolean(
+    view.someProp('handleKeyDown', (handler) => handler(view, event))
+  );
+  return { handled, defaultPrevented: event.defaultPrevented };
 }
 
 function dispatchKey(view: EditorView, key: string): boolean {
@@ -1113,6 +1162,295 @@ describe('WysiwygEditor inline link popover and shortcuts', () => {
       expect(lastMd).not.toContain('H\\~2\\~O');
       expect(lastMd).toContain('> [!TIP]');
       expect(lastMd).toContain('> ヒント文');
+    });
+  });
+});
+
+describe('WysiwygEditor Tab/Shift+Tab, formatting conversion, clearFormatting, and line break', () => {
+  it('prevents focus escape on Tab/Shift+Tab across lists, cross-type lists, code blocks, and paragraphs', async () => {
+    const bulletEditor = await createTestEditorWithTab('- item1\n- item2');
+    bulletEditor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      // 1項目目の Tab はネストできなくても defaultPrevented === true を返す
+      setCursorAtText(view, 'item1', 'end');
+      const firstTab = dispatchKeyEvent(view, 'Tab');
+      expect(firstTab.defaultPrevented).toBe(true);
+      expect(firstTab.handled).toBe(true);
+
+      // 2項目目の Tab でネストされ、2回目の Tab でもフォーカスを逃がさない
+      setCursorAtText(view, 'item2', 'end');
+      const secondTab = dispatchKeyEvent(view, 'Tab');
+      expect(secondTab.defaultPrevented).toBe(true);
+      expect(view.state.doc.toString()).toBe(
+        'doc(bullet_list(list_item(paragraph("item1"), bullet_list(list_item(paragraph("item2"))))))'
+      );
+
+      const nestedTab = dispatchKeyEvent(view, 'Tab');
+      expect(nestedTab.defaultPrevented).toBe(true);
+
+      // Shift+Tab でネスト解除 -> リスト解除 -> 通常段落でも defaultPrevented === true
+      expect(dispatchKeyEvent(view, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true);
+      expect(view.state.doc.toString()).toBe(
+        'doc(bullet_list(list_item(paragraph("item1")), list_item(paragraph("item2"))))'
+      );
+      expect(dispatchKeyEvent(view, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true);
+      expect(view.state.doc.toString()).toBe(
+        'doc(bullet_list(list_item(paragraph("item1"))), paragraph("item2"))'
+      );
+      expect(dispatchKeyEvent(view, 'Tab', { shiftKey: true }).defaultPrevented).toBe(true);
+    });
+
+    // 番号付きリスト直後の箇条書きリストを Tab で前の番号付きリスト配下へネストする
+    const crossListEditor = await createTestEditorWithTab('1. parent\n\n- child');
+    crossListEditor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      setCursorAtText(view, 'child', 'end');
+      const res = dispatchKeyEvent(view, 'Tab');
+      expect(res.defaultPrevented).toBe(true);
+      expect(view.state.doc.toString()).toBe(
+        'doc(ordered_list(list_item(paragraph("parent"), bullet_list(list_item(paragraph("child"))))))'
+      );
+    });
+
+    // コードブロック内で Tab / Shift+Tab が tabSize に応じてインデント・アウトデントする
+    const codeEditor = await createTestEditorWithTab('```\nconst x = 1;\n```', {
+      tabSize: 4,
+    });
+    codeEditor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      setCursorAtText(view, 'const x = 1;', 'start');
+      const indentRes = dispatchKeyEvent(view, 'Tab');
+      expect(indentRes.defaultPrevented).toBe(true);
+      expect(view.state.doc.child(0).textContent).toBe('    const x = 1;');
+
+      const outdentRes = dispatchKeyEvent(view, 'Tab', { shiftKey: true });
+      expect(outdentRes.defaultPrevented).toBe(true);
+      expect(view.state.doc.child(0).textContent).toBe('const x = 1;');
+    });
+
+    // 通常段落で Tab を押しても defaultPrevented === true になる
+    const paraEditor = await createTestEditorWithTab('plain text');
+    paraEditor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      setCursorAtText(view, 'plain text', 'end');
+      const res = dispatchKeyEvent(view, 'Tab');
+      expect(res.defaultPrevented).toBe(true);
+      expect(res.handled).toBe(true);
+    });
+  });
+
+  it('converts headings to lists, switches list types, toggles off, and converts list back to heading', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="## 見出しテキスト"
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror h2')).not.toBeNull();
+    });
+
+    // 見出し -> 番号付きリスト
+    editorHandleRef.current?.applyOrderedList();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror ol > li')).not.toBeNull();
+      expect(container.querySelector('.ProseMirror h2')).toBeNull();
+      expect(onChange.mock.calls.at(-1)?.[0]).toContain('1. 見出しテキスト');
+    });
+
+    // 番号付きリスト -> 箇条書きリスト
+    editorHandleRef.current?.applyBulletList();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror ul > li')).not.toBeNull();
+      expect(container.querySelector('.ProseMirror ol')).toBeNull();
+    });
+
+    // 箇条書きリスト -> タスクリスト
+    editorHandleRef.current?.applyTaskList();
+    await waitFor(() => {
+      expect(
+        container.querySelector('.ProseMirror li[data-item-type="task"]')
+      ).not.toBeNull();
+    });
+
+    // タスクリスト -> 再度タスクボタンで解除すると通常の箇条書きになり、さらに箇条書きボタンで段落になる
+    editorHandleRef.current?.applyTaskList();
+    await waitFor(() => {
+      expect(
+        container.querySelector('.ProseMirror li[data-item-type="task"]')
+      ).toBeNull();
+      expect(container.querySelector('.ProseMirror ul > li')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.applyBulletList();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror ul')).toBeNull();
+      expect(container.querySelector('.ProseMirror p')?.textContent).toBe(
+        '見出しテキスト'
+      );
+    });
+
+    // 見出し -> 箇条書きリスト -> 見出し2 への変換
+    editorHandleRef.current?.applyHeading(2);
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror h2')).not.toBeNull();
+    });
+    editorHandleRef.current?.applyBulletList();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror ul > li')).not.toBeNull();
+    });
+    editorHandleRef.current?.applyHeading(2);
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror h2')?.textContent).toBe(
+        '見出しテキスト'
+      );
+      expect(container.querySelector('.ProseMirror ul')).toBeNull();
+    });
+  });
+
+  it('clears heading, bold, quote, and list formatting cleanly while preserving table structure', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container, unmount } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="> ## **強調タイトル**"
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror blockquote h2 strong')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.clearFormatting();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror blockquote')).toBeNull();
+      expect(container.querySelector('.ProseMirror h2')).toBeNull();
+      expect(container.querySelector('.ProseMirror strong')).toBeNull();
+      expect(container.querySelector('.ProseMirror p')?.textContent).toBe(
+        '強調タイトル'
+      );
+      expect(onChange.mock.calls.at(-1)?.[0]).toBe('強調タイトル\n');
+    });
+    unmount();
+
+    // テーブルセル内ではテーブル構造を壊さずにマークのみクリアする
+    const tableOnChange = vi.fn();
+    const tableRef = createRef<WysiwygEditorHandle>();
+    const tableRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={tableRef}
+          value={'| **セル** | H2 |\n| --- | --- |\n| A | B |'}
+          onChange={tableOnChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(tableRender.container.querySelector('.ProseMirror th strong')).not.toBeNull();
+    });
+
+    tableRef.current?.clearFormatting();
+    await waitFor(() => {
+      expect(tableRender.container.querySelector('.ProseMirror table')).not.toBeNull();
+      expect(tableRender.container.querySelector('.ProseMirror th strong')).toBeNull();
+      expect(tableRender.container.querySelector('.ProseMirror th')?.textContent).toBe(
+        'セル'
+      );
+    });
+  });
+
+  it('inserts line breaks into paragraphs, list items, and table cells', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container, unmount } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="1行目"
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror p')).not.toBeNull();
+    });
+
+    editorHandleRef.current?.insertLineBreak();
+    editorHandleRef.current?.insertText('2行目');
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror p br')).not.toBeNull();
+      const md = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(md).toContain('\\\n');
+    });
+    unmount();
+
+    const listOnChange = vi.fn();
+    const listRef = createRef<WysiwygEditorHandle>();
+    const listRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={listRef}
+          value="- item"
+          onChange={listOnChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(listRender.container.querySelector('.ProseMirror li')).not.toBeNull();
+    });
+
+    listRef.current?.insertLineBreak();
+    listRef.current?.insertText('next');
+    await waitFor(() => {
+      expect(listRender.container.querySelector('.ProseMirror li br')).not.toBeNull();
+    });
+    listRender.unmount();
+
+    const tableOnChange = vi.fn();
+    const tableRef = createRef<WysiwygEditorHandle>();
+    const tableRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={tableRef}
+          value={'| H1 | H2 |\n| --- | --- |\n| A | B |'}
+          onChange={tableOnChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(tableRender.container.querySelector('.ProseMirror th')).not.toBeNull();
+    });
+
+    tableRef.current?.insertLineBreak();
+    tableRef.current?.insertText('2');
+    await waitFor(() => {
+      expect(tableRender.container.querySelector('.ProseMirror th br')).not.toBeNull();
+      const md = tableOnChange.mock.calls.at(-1)?.[0] as string;
+      expect(md).toContain('<br>');
     });
   });
 });

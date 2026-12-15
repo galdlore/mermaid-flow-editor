@@ -4,21 +4,27 @@ import type { Ctx } from '@milkdown/kit/ctx';
 import { BlockProvider } from '@milkdown/kit/plugin/block';
 import {
   blockquoteSchema,
+  codeBlockSchema,
   linkSchema,
   listItemSchema,
   paragraphSchema,
 } from '@milkdown/kit/preset/commonmark';
 import { lift } from '@milkdown/kit/prose/commands';
-import { liftListItem } from '@milkdown/kit/prose/schema-list';
+import { Fragment, type Node as ProseNode, type NodeType } from '@milkdown/kit/prose/model';
+import { liftListItem, sinkListItem } from '@milkdown/kit/prose/schema-list';
 import {
   type Command,
+  type EditorState,
   NodeSelection,
   Plugin,
   PluginKey,
   TextSelection,
+  type Transaction,
 } from '@milkdown/kit/prose/state';
+import { isInTable } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose, $shortcut } from '@milkdown/kit/utils';
+import { computeTabIndentEdit } from '../../utils/markdownTabIndent';
 import {
   canMoveBlockDown,
   canMoveBlockUp,
@@ -249,6 +255,7 @@ export function createBlockHandleViewFactory(ctx: Ctx, deps: BlockHandleViewDeps
 
   const plusBtn = document.createElement('button');
   plusBtn.type = 'button';
+  plusBtn.tabIndex = -1;
   plusBtn.draggable = false;
   plusBtn.className = 'wysiwyg-block-handle-btn wysiwyg-block-plus-btn';
   plusBtn.title = strings.blockAddTitle;
@@ -257,6 +264,7 @@ export function createBlockHandleViewFactory(ctx: Ctx, deps: BlockHandleViewDeps
 
   const dragBtn = document.createElement('button');
   dragBtn.type = 'button';
+  dragBtn.tabIndex = -1;
   dragBtn.className = 'wysiwyg-block-handle-btn wysiwyg-block-drag-btn';
   dragBtn.title = strings.blockDragTitle;
   dragBtn.setAttribute('aria-label', strings.blockDragTitle);
@@ -537,6 +545,267 @@ export function createTableInteractionPlugin(deps: TableInteractionDeps) {
             if (moveTableCellHorizontal(ctx, view, dir)) {
               deps.onAfterTableMutated();
             }
+            return true;
+          }
+
+          return false;
+        },
+      },
+    });
+  });
+}
+
+/**
+ * 直前ブロックが別種のリストである先頭リスト項目を、前のリスト末尾項目の子リストとしてネストする。
+ */
+export function sinkListItemIntoPrecedingList(
+  state: EditorState,
+  dispatch: ((tr: Transaction) => void) | undefined,
+  itemType: NodeType
+): boolean {
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange(
+    $to,
+    (node) => node.childCount > 0 && node.firstChild?.type === itemType
+  );
+  if (!range || range.startIndex !== 0) {
+    return false;
+  }
+
+  const listDepth = range.depth;
+  if (listDepth < 1) {
+    return false;
+  }
+
+  const listIndex = range.$from.index(listDepth - 1);
+  if (listIndex === 0) {
+    return false;
+  }
+
+  const listParent = range.$from.node(listDepth - 1);
+  const prevBlock = listParent.child(listIndex - 1);
+  if (
+    prevBlock.type.name !== 'bullet_list' &&
+    prevBlock.type.name !== 'ordered_list'
+  ) {
+    return false;
+  }
+
+  const prevLastItem = prevBlock.lastChild;
+  if (!prevLastItem || prevLastItem.type !== itemType) {
+    return false;
+  }
+
+  const curListPos = range.$from.before(listDepth);
+  const curListEnd = range.$from.after(listDepth);
+  const prevLastItemEnd = curListPos - 2;
+  if (
+    prevLastItemEnd < 0 ||
+    state.doc.resolve(prevLastItemEnd).parent !== prevLastItem
+  ) {
+    return false;
+  }
+
+  const movedItems: ProseNode[] = [];
+  for (let i = range.startIndex; i < range.endIndex; i += 1) {
+    movedItems.push(range.parent.child(i));
+  }
+  if (movedItems.length === 0) {
+    return false;
+  }
+  if (!dispatch) {
+    return true;
+  }
+
+  const anchorRel = state.selection.anchor - range.start;
+  const headRel = state.selection.head - range.start;
+  const tr = state.tr;
+
+  if (range.endIndex === range.parent.childCount) {
+    tr.delete(curListPos, curListEnd);
+  } else {
+    tr.delete(range.start, range.end);
+  }
+
+  let newFirstItemStart: number;
+  if (
+    prevLastItem.lastChild?.type === range.parent.type &&
+    prevLastItemEnd - 1 >= 0 &&
+    tr.doc.resolve(prevLastItemEnd - 1).parent === prevLastItem.lastChild
+  ) {
+    const insertPos = prevLastItemEnd - 1;
+    tr.insert(insertPos, Fragment.from(movedItems));
+    newFirstItemStart = insertPos;
+  } else {
+    const insertPos = prevLastItemEnd;
+    const wrapped = range.parent.type.create(range.parent.attrs, movedItems);
+    tr.insert(insertPos, wrapped);
+    newFirstItemStart = insertPos + 1;
+  }
+
+  const nextAnchor = newFirstItemStart + anchorRel;
+  const nextHead = newFirstItemStart + headRel;
+  try {
+    const $a = tr.doc.resolve(nextAnchor);
+    const $h = tr.doc.resolve(nextHead);
+    if ($a.parent.inlineContent && $h.parent.inlineContent) {
+      tr.setSelection(TextSelection.create(tr.doc, nextAnchor, nextHead));
+    } else {
+      tr.setSelection(
+        TextSelection.near(
+          tr.doc.resolve(Math.min(newFirstItemStart + 1, tr.doc.content.size))
+        )
+      );
+    }
+  } catch {
+    tr.setSelection(
+      TextSelection.near(
+        tr.doc.resolve(Math.min(newFirstItemStart + 1, tr.doc.content.size))
+      )
+    );
+  }
+
+  dispatch(tr.scrollIntoView());
+  return true;
+}
+
+export interface TabAndListInteractionDeps {
+  isSlashMenuOpen: () => boolean;
+  getTabSize: () => number;
+  onClearFormatting: () => void;
+  onAfterMutated: () => void;
+}
+
+/**
+ * テーブル外での Tab / Shift+Tab によるフォーカス飛びを防ぎ、
+ * リストのネスト/解除（異種リスト間を含む）・コードブロックのインデント・Ctrl+\ 書式クリアを制御する。
+ */
+export function createTabAndListInteractionPlugin(deps: TabAndListInteractionDeps) {
+  return $prose((ctx) => {
+    return new Plugin({
+      key: new PluginKey('WYSIWYG_TAB_AND_LIST_INTERACTION'),
+      props: {
+        handleKeyDown: (view, event) => {
+          if (event.isComposing || event.keyCode === 229) {
+            return false;
+          }
+
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            (event.key === '\\' || event.code === 'Backslash')
+          ) {
+            event.preventDefault();
+            deps.onClearFormatting();
+            return true;
+          }
+
+          if (
+            event.key === 'Tab' &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey
+          ) {
+            if (isInTable(view.state)) {
+              return false;
+            }
+            event.preventDefault();
+            if (deps.isSlashMenuOpen()) {
+              return true;
+            }
+
+            const { $from, $to } = view.state.selection;
+            const listItemType = listItemSchema.type(ctx);
+            let inListItem = false;
+            for (let d = $from.depth; d > 0; d -= 1) {
+              const name = $from.node(d).type.name;
+              if (
+                name === 'table_cell' ||
+                name === 'table_header' ||
+                name === 'footnote_definition'
+              ) {
+                break;
+              }
+              if (name === 'list_item') {
+                inListItem = true;
+                break;
+              }
+            }
+
+            if (inListItem) {
+              const changed = event.shiftKey
+                ? liftListItem(listItemType)(view.state, view.dispatch)
+                : sinkListItem(listItemType)(view.state, view.dispatch) ||
+                  sinkListItemIntoPrecedingList(
+                    view.state,
+                    view.dispatch,
+                    listItemType
+                  );
+              if (changed) {
+                deps.onAfterMutated();
+              }
+              return true;
+            }
+
+            const codeBlockType = codeBlockSchema.type(ctx);
+            if ($from.parent.type === codeBlockType && $from.sameParent($to)) {
+              const blockStart = $from.start();
+              const blockEnd = $from.end();
+              const currentText = $from.parent.textContent;
+              const result = computeTabIndentEdit(
+                currentText,
+                $from.parentOffset,
+                $to.parentOffset,
+                deps.getTabSize(),
+                event.shiftKey
+              );
+              if (result.nextValue !== currentText) {
+                let tr = view.state.tr;
+                if (result.nextValue.length === 0) {
+                  tr = tr.delete(blockStart, blockEnd);
+                } else {
+                  tr = tr.replaceWith(
+                    blockStart,
+                    blockEnd,
+                    view.state.schema.text(result.nextValue)
+                  );
+                }
+                tr = tr.setSelection(
+                  TextSelection.create(
+                    tr.doc,
+                    blockStart + result.nextStart,
+                    blockStart + result.nextEnd
+                  )
+                );
+                view.dispatch(tr.scrollIntoView());
+                deps.onAfterMutated();
+              }
+              return true;
+            }
+
+            if (event.shiftKey) {
+              const blockquoteType = blockquoteSchema.type(ctx);
+              let inBlockquote = false;
+              for (let d = $from.depth; d > 0; d -= 1) {
+                const name = $from.node(d).type.name;
+                if (
+                  name === 'table_cell' ||
+                  name === 'table_header' ||
+                  name === 'footnote_definition'
+                ) {
+                  break;
+                }
+                if ($from.node(d).type === blockquoteType) {
+                  inBlockquote = true;
+                  break;
+                }
+              }
+              if (inBlockquote && lift(view.state, view.dispatch)) {
+                deps.onAfterMutated();
+              }
+            }
+
             return true;
           }
 

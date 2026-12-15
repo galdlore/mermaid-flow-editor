@@ -1,4 +1,4 @@
-name: Release Windows Installer and Extension
+name: Release Windows Apps and Extension
 
 on:
   push:
@@ -57,7 +57,7 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -73,11 +73,27 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'wails/go.mod'
+          cache-dependency-path: 'wails/go.sum'
+
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Wails CLI
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
+          $goBin = Join-Path (go env GOPATH) "bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $goBin
+
       - name: Run tests
         run: npm test
+
+      - name: Run Wails Go tests
+        run: npm run test:wails
 
       - name: Build Windows installer
         shell: pwsh
@@ -93,6 +109,21 @@ jobs:
           $zipPath = "release/mermaid-flow-editor-extension-v$ver.zip"
           Compress-Archive -Path "dist-extension\*" -DestinationPath $zipPath -Force
 
+      - name: Build Wails Windows portable package
+        shell: pwsh
+        run: |
+          npm run build:wails
+          $ver = "${{ needs.check-version.outputs.version }}"
+          $stageDir = "release/wails-portable-stage"
+          $wailsZipPath = "release/mermaid-markdown-editor-wails-v$ver-windows-amd64.zip"
+          if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          Copy-Item "wails/build/bin/mermaid-markdown-editor.exe" -Destination $stageDir
+          Copy-Item "wails/register-file-association.bat" -Destination $stageDir
+          Copy-Item "wails/unregister-file-association.bat" -Destination $stageDir
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $wailsZipPath -Force
+          Remove-Item $stageDir -Recurse -Force
+
       - name: Create GitHub tag and Release with Windows assets
         shell: pwsh
         env:
@@ -100,10 +131,11 @@ jobs:
         run: |
           $tag = "${{ needs.check-version.outputs.tag }}"
           $ver = "${{ needs.check-version.outputs.version }}"
-          $zipPath = (Resolve-Path "release/mermaid-flow-editor-extension-v$ver.zip").Path
+          $extZipPath = (Resolve-Path "release/mermaid-flow-editor-extension-v$ver.zip").Path
+          $wailsZipPath = (Resolve-Path "release/mermaid-markdown-editor-wails-v$ver-windows-amd64.zip").Path
           $exeFiles = @(Get-ChildItem -Path "release" -Filter "*.exe" | ForEach-Object { $_.FullName })
           if ($exeFiles.Count -eq 0) {
             throw "Windows installer (.exe) was not found in release/"
           }
-          $assets = $exeFiles + @($zipPath)
+          $assets = $exeFiles + @($wailsZipPath, $extZipPath)
           gh release create $tag $assets --target "${{ github.sha }}" --title "$tag" --generate-notes

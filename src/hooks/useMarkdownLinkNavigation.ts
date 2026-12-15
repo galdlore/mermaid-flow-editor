@@ -218,7 +218,11 @@ export function useMarkdownLinkNavigation({
         return;
       }
       if (classified.kind === 'external') {
-        window.open(classified.url, '_blank', 'noopener,noreferrer');
+        if (window.electronAPI?.openExternalUrl) {
+          void window.electronAPI.openExternalUrl(classified.url);
+        } else {
+          window.open(classified.url, '_blank', 'noopener,noreferrer');
+        }
         return;
       }
 

@@ -463,6 +463,10 @@ export default function App() {
   const handleStableItalic = useCallback(() => editorRef.current?.applyItalic(), []);
   const handleStableStrike = useCallback(() => editorRef.current?.applyStrike(), []);
   const handleStableInlineCode = useCallback(() => editorRef.current?.applyInlineCode(), []);
+  const handleStableClearFormatting = useCallback(
+    () => editorRef.current?.clearFormatting(),
+    []
+  );
   const handleStableLink = useCallback(() => editorRef.current?.applyLink(), []);
   const handleStableInsertImage = useCallback(
     (src: string, alt: string) => editorRef.current?.insertImage(src, alt),
@@ -498,6 +502,10 @@ export default function App() {
   );
   const handleStableHorizontalRule = useCallback(
     () => editorRef.current?.insertHorizontalRule(),
+    []
+  );
+  const handleStableInsertLineBreak = useCallback(
+    () => editorRef.current?.insertLineBreak(),
     []
   );
   const handleStableInsertTable = useCallback(
@@ -547,6 +555,7 @@ export default function App() {
         onItalic={handleStableItalic}
         onStrike={handleStableStrike}
         onInlineCode={handleStableInlineCode}
+        onClearFormatting={handleStableClearFormatting}
         onLink={handleStableLink}
         onInsertImage={handleStableInsertImage}
         onInsertCloudLink={handleStableInsertCloudLink}
@@ -556,6 +565,7 @@ export default function App() {
         onQuote={handleStableQuote}
         onCodeBlock={handleStableCodeBlock}
         onInsertFootnote={handleStableInsertFootnote}
+        onInsertLineBreak={handleStableInsertLineBreak}
         onHorizontalRule={handleStableHorizontalRule}
         onInsertExtended={handleStableInsertExtended}
         onInsertTable={handleStableInsertTable}

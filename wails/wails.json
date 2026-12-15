@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "mermaid-markdown-editor",
+  "outputfilename": "mermaid-markdown-editor",
+  "frontend:dir": "frontend",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "http://localhost:5173",
+  "info": {
+    "companyName": "Mermaid Markdown Editor",
+    "productName": "Mermaid Markdown Editor",
+    "productVersion": "2.2.4",
+    "copyright": "",
+    "comments": "Windows 11 GUI Markdown and Mermaid Editor"
+  }
+}

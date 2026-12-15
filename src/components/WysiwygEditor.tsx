@@ -53,6 +53,7 @@ import WysiwygTableControls, {
   isPointInsideTableOverlayZone,
 } from './wysiwyg/WysiwygTableControls';
 import {
+  clearWysiwygFormatting,
   createWysiwygImperativeHandle,
   handleWysiwygContainerClick,
 } from './wysiwyg/editorCommands';
@@ -76,6 +77,7 @@ import {
   createExitEmptyContainerOnBackspacePlugin,
   createLinkInteractionPlugin,
   createSlashKeymapPlugin,
+  createTabAndListInteractionPlugin,
   createTableInteractionPlugin,
   syncSlashMenuState,
 } from './wysiwyg/plugins';
@@ -84,6 +86,7 @@ import {
   deleteTableColumnAt,
   deleteTableRowAt,
   duplicateTableRowAt,
+  insertCellHardBreak,
   insertParagraphAfterTableAt,
   insertTableColumnAt,
   insertTableRowAt,
@@ -104,7 +107,10 @@ import type {
   WysiwygTableOverlayState,
 } from './wysiwyg/types';
 
-export { createExitEmptyContainerOnBackspacePlugin } from './wysiwyg/plugins';
+export {
+  createExitEmptyContainerOnBackspacePlugin,
+  createTabAndListInteractionPlugin,
+} from './wysiwyg/plugins';
 export type { WysiwygEditorHandle, WysiwygEditorProps } from './wysiwyg/types';
 
 function buildTableOverlayFromDom(
@@ -234,6 +240,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       onOpenFootnoteInsert,
       onOpenMarkdownLink,
       onSearchSummaryChange,
+      tabSize = 2,
     },
     ref
   ) {
@@ -287,6 +294,8 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     onOpenMarkdownLinkRef.current = onOpenMarkdownLink;
     const onSearchSummaryChangeRef = useRef(onSearchSummaryChange);
     onSearchSummaryChangeRef.current = onSearchSummaryChange;
+    const tabSizeRef = useRef(tabSize);
+    tabSizeRef.current = tabSize;
     const pendingSearchRef = useRef<{
       query: string;
       options: SearchOptions;
@@ -490,7 +499,11 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         return;
       }
       if (/^(?:https?|mailto):/i.test(validated.href)) {
-        window.open(validated.href, '_blank', 'noopener,noreferrer');
+        if (window.electronAPI?.openExternalUrl) {
+          void window.electronAPI.openExternalUrl(validated.href);
+        } else {
+          window.open(validated.href, '_blank', 'noopener,noreferrer');
+        }
       }
     };
 
@@ -812,6 +825,26 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         },
       });
 
+      const tabAndListInteractionPlugin = createTabAndListInteractionPlugin({
+        isSlashMenuOpen: () => menuStateRef.current?.kind === 'slash',
+        getTabSize: () => tabSizeRef.current,
+        onClearFormatting: () => {
+          const editor = editorRef.current;
+          if (!editor || !readyRef.current) {
+            return;
+          }
+          editor.action((innerCtx) => {
+            const view = innerCtx.get(editorViewCtx);
+            clearWysiwygFormatting(innerCtx, view);
+            view.focus();
+          });
+          flushCurrentMarkdown();
+        },
+        onAfterMutated: () => {
+          flushCurrentMarkdown();
+        },
+      });
+
       const handleMountMouseLeave = (): void => {
         if (menuStateRef.current) {
           return;
@@ -923,6 +956,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .use(block)
         .use(slashKeymapPlugin)
         .use(tableInteractionPlugin)
+        .use(tabAndListInteractionPlugin)
         .use(linkInteractionPlugin)
         .use(exitEmptyContainerPlugin)
         .use(searchHighlightPlugin)
@@ -1346,6 +1380,12 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         label: t.editor.tableDeleteCol,
         onRun: (_ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
           deleteTableColumnAt(view, selCtx.tablePos, selCtx.colIndex, selCtx.rowIndex);
+        },
+      },
+      {
+        label: t.editor.tableInsertLineBreak,
+        onRun: (ctx: Ctx, view: EditorView) => {
+          insertCellHardBreak(ctx, view);
         },
       },
     ];

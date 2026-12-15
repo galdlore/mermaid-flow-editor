@@ -15,6 +15,10 @@ import type { WysiwygEditorHandle } from './WysiwygEditor';
 import { computeTabIndentEdit, type TabSizeOption } from '../utils/markdownTabIndent';
 import { computeListContinueEdit } from '../utils/markdownListContinue';
 import {
+  computeBlockPrefixToggleEdit,
+  computeClearFormattingEdit,
+} from '../utils/markdownClearFormatting';
+import {
   detectMarkdownTableAtCursor,
   formatMarkdownTable,
   insertMarkdownTableColAfter,
@@ -88,6 +92,7 @@ export interface MarkdownEditorHandle {
   applyItalic: () => void;
   applyStrike: () => void;
   applyInlineCode: () => void;
+  clearFormatting: () => void;
   applyLink: () => void;
   insertImage: (src: string, alt: string) => void;
   applyBulletList: () => void;
@@ -96,6 +101,7 @@ export interface MarkdownEditorHandle {
   applyQuote: () => void;
   applyCodeBlock: (language?: string) => void;
   insertFootnote: (label: string, noteText: string) => void;
+  insertLineBreak: () => void;
   insertHorizontalRule: () => void;
   insertTable: (rows: number, cols: number) => void;
   insertMermaidBlock: (code: string) => void;
@@ -603,6 +609,43 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       applyEdit(value.slice(0, lineStart) + prefix + value.slice(lineStart), nextCursor, nextCursor);
     };
 
+    const toggleTextareaBlockPrefix = (prefix: string): void => {
+      const textarea = textareaRef.current;
+      if (!textarea) {
+        onChange(`${value}\n${prefix}`);
+        return;
+      }
+      const result = computeBlockPrefixToggleEdit(
+        value,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        prefix
+      );
+      applyEdit(result.nextValue, result.nextStart, result.nextEnd);
+    };
+
+    const clearTextareaFormatting = (): void => {
+      const textarea = textareaRef.current;
+      if (!textarea) {
+        const result = computeClearFormattingEdit(value, 0, value.length);
+        onChange(result.nextValue);
+        return;
+      }
+      const result = computeClearFormattingEdit(
+        value,
+        textarea.selectionStart,
+        textarea.selectionEnd
+      );
+      applyEdit(result.nextValue, result.nextStart, result.nextEnd);
+    };
+
+    const insertTextareaLineBreak = (): void => {
+      const textarea = textareaRef.current;
+      const cursorPos = textarea ? textarea.selectionStart : value.length;
+      const inTable = Boolean(detectMarkdownTableAtCursor(value, cursorPos));
+      insertAtTextareaCursor(inTable ? '<br>' : '\\\n');
+    };
+
     const insertTextareaBlockSnippet = (blockContent: string): void => {
       const textarea = textareaRef.current;
       const start = textarea ? textarea.selectionStart : value.length;
@@ -701,7 +744,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
         applyHeading: (level) =>
           runModeAction(
             (w) => w?.applyHeading(level),
-            () => insertTextareaLinePrefix(`${'#'.repeat(level)} `)
+            () => toggleTextareaBlockPrefix(`${'#'.repeat(level)} `)
           ),
         applyBold: () =>
           runModeAction(
@@ -723,6 +766,11 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
             (w) => w?.applyInlineCode(),
             () => wrapTextareaSelection('`', '`', t.toolbar.inlineCodePlaceholder)
           ),
+        clearFormatting: () =>
+          runModeAction(
+            (w) => w?.clearFormatting(),
+            () => clearTextareaFormatting()
+          ),
         applyLink: () =>
           runModeAction(
             (w) => w?.applyLink(t.toolbar.linkPlaceholder),
@@ -736,17 +784,17 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
         applyBulletList: () =>
           runModeAction(
             (w) => w?.applyBulletList(),
-            () => insertTextareaLinePrefix('- ')
+            () => toggleTextareaBlockPrefix('- ')
           ),
         applyOrderedList: () =>
           runModeAction(
             (w) => w?.applyOrderedList(),
-            () => insertTextareaLinePrefix('1. ')
+            () => toggleTextareaBlockPrefix('1. ')
           ),
         applyTaskList: () =>
           runModeAction(
             (w) => w?.applyTaskList(),
-            () => insertTextareaLinePrefix('- [ ] ')
+            () => toggleTextareaBlockPrefix('- [ ] ')
           ),
         applyQuote: () =>
           runModeAction(
@@ -786,6 +834,11 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
               }
               applyEdit(res.nextValue, res.nextCursor, res.nextCursor);
             }
+          ),
+        insertLineBreak: () =>
+          runModeAction(
+            (w) => w?.insertLineBreak(),
+            () => insertTextareaLineBreak()
           ),
         insertHorizontalRule: () =>
           runModeAction(
@@ -926,6 +979,14 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
         if (key === 'x' && event.shiftKey) {
           event.preventDefault();
           wrapTextareaSelection('~~', '~~', t.toolbar.strikePlaceholder);
+          return;
+        }
+        if (
+          !event.shiftKey &&
+          (event.key === '\\' || event.code === 'Backslash')
+        ) {
+          event.preventDefault();
+          clearTextareaFormatting();
           return;
         }
         return;
@@ -1209,6 +1270,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
                 onOpenFootnoteInsert={onOpenFootnoteInsert}
                 onOpenMarkdownLink={onOpenMarkdownLink}
                 onSearchSummaryChange={setWysiwygSearchSummary}
+                tabSize={tabSize}
               />
             </Suspense>
           )}

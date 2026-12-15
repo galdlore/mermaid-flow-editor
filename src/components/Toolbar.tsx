@@ -14,6 +14,7 @@ import {
   CloudUpload,
   Code,
   Columns2,
+  CornerDownLeft,
   FileCode2,
   FileDown,
   FileOutput,
@@ -40,6 +41,7 @@ import {
   PenLine,
   Printer,
   Quote,
+  RemoveFormatting,
   Save,
   Search,
   Settings,
@@ -104,6 +106,7 @@ export interface ToolbarProps {
   onItalic: () => void;
   onStrike: () => void;
   onInlineCode: () => void;
+  onClearFormatting?: () => void;
   onLink: () => void;
   onInsertImage: (src: string, alt: string) => void;
   onInsertCloudLink?: () => void;
@@ -113,6 +116,7 @@ export interface ToolbarProps {
   onQuote: () => void;
   onCodeBlock: (language?: string) => void;
   onInsertFootnote: (label: string, noteText: string) => void;
+  onInsertLineBreak?: () => void;
   onHorizontalRule: () => void;
   onInsertExtended?: (kind: ExtendedMarkdownInsertKind) => void;
   onInsertTable: (rows: number, cols: number) => void;
@@ -151,6 +155,7 @@ const Toolbar = memo(function Toolbar({
   onItalic,
   onStrike,
   onInlineCode,
+  onClearFormatting,
   onLink,
   onInsertImage,
   onInsertCloudLink,
@@ -160,6 +165,7 @@ const Toolbar = memo(function Toolbar({
   onQuote,
   onCodeBlock,
   onInsertFootnote,
+  onInsertLineBreak,
   onHorizontalRule,
   onInsertExtended,
   onInsertTable,
@@ -609,6 +615,16 @@ const Toolbar = memo(function Toolbar({
           type="button"
           className="toolbar-btn toolbar-btn-icon"
           onMouseDown={keepEditorFocus}
+          onClick={onClearFormatting}
+          title={t.toolbar.clearFormattingTitle}
+          aria-label={t.toolbar.clearFormattingTitle}
+        >
+          <RemoveFormatting size={16} />
+        </button>
+        <button
+          type="button"
+          className="toolbar-btn toolbar-btn-icon"
+          onMouseDown={keepEditorFocus}
           onClick={onLink}
           title={t.toolbar.linkTitle}
         >
@@ -851,6 +867,17 @@ const Toolbar = memo(function Toolbar({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className="toolbar-btn toolbar-btn-icon"
+          onMouseDown={keepEditorFocus}
+          onClick={onInsertLineBreak}
+          title={t.toolbar.lineBreakTitle}
+          aria-label={t.toolbar.lineBreakTitle}
+        >
+          <CornerDownLeft size={16} />
+        </button>
 
         <button
           type="button"

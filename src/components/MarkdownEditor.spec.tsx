@@ -406,6 +406,47 @@ describe('MarkdownEditor split mode keyboard editing', () => {
     });
     expect(textarea.value).toContain('> [!TIP]');
   });
+
+  it('inserts line breaks, converts heading to ordered list, and clears formatting in split mode', () => {
+    const editorRef = createRef<MarkdownEditorHandle>();
+    render(
+      <ControlledSplitEditor
+        initialValue={'## Title\n\n| A | B |\n| --- | --- |\n| c1 | c2 |'}
+        editorRef={editorRef}
+      />
+    );
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    // 見出し行で applyOrderedList を呼ぶと ## Title が 1. Title に切り替わる
+    textarea.setSelectionRange(4, 4);
+    act(() => {
+      editorRef.current?.applyOrderedList();
+    });
+    expect(textarea.value.startsWith('1. Title')).toBe(true);
+
+    // Ctrl+\ で書式クリア
+    textarea.setSelectionRange(0, '1. Title'.length);
+    fireEvent.keyDown(textarea, { key: '\\', ctrlKey: true });
+    expect(textarea.value.startsWith('Title')).toBe(true);
+
+    // 段落内で insertLineBreak を呼ぶと \\\n が入る
+    textarea.setSelectionRange(5, 5);
+    act(() => {
+      editorRef.current?.insertLineBreak();
+    });
+    expect(textarea.value.startsWith('Title\\\n')).toBe(true);
+
+    // テーブル内で insertLineBreak を呼ぶと <br> が入る
+    const cellPos = textarea.value.indexOf('c1') + 2;
+    textarea.setSelectionRange(cellPos, cellPos);
+    act(() => {
+      editorRef.current?.insertLineBreak();
+    });
+    expect(textarea.value).toContain('| c1<br> | c2 |');
+  });
 });
 
 describe('MarkdownEditor split mode scroll synchronization', () => {

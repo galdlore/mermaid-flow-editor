@@ -112,6 +112,7 @@ export interface CoreTranslationCatalog {
     strikePlaceholder: string;
     inlineCodeTitle: string;
     inlineCodePlaceholder: string;
+    clearFormattingTitle: string;
     linkTitle: string;
     linkPlaceholder: string;
     cloudLinkTitle: string;
@@ -144,6 +145,7 @@ export interface CoreTranslationCatalog {
     footnoteTextPlaceholder: string;
     footnoteDefaultText: string;
     footnoteInsertBtn: string;
+    lineBreakTitle: string;
     horizontalRuleTitle: string;
     extendedMenuTitle: string;
     extSectionMathToc: string;
@@ -209,6 +211,7 @@ export interface CoreTranslationCatalog {
     tableAddColAfter: string;
     tableDeleteRow: string;
     tableDeleteCol: string;
+    tableInsertLineBreak: string;
     wysiwygTableShortcutHint: string;
     tableRowHandleTitle: string;
     tableColHandleTitle: string;

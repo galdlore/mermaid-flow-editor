@@ -6,6 +6,13 @@ dist-chrome/
 dist-extension/
 mermaid-flow-editor-extension.zip
 release/
+wails/frontend/dist/*
+!wails/frontend/dist/.gitkeep
+wails/frontend/wailsjs/
+wails/build/bin/
+wails/build/appicon.png
+wails/build/windows/icon.ico
+wails/*.syso
 
 # ローカル環境・エディタ設定
 .vite/

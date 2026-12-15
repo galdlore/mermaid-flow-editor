@@ -32,6 +32,7 @@ import type { EmbedConfig, EmbedLoadDocumentMessage } from '../utils/embedBridge
 import { releaseBrowserFileHandle } from '../utils/fileAdapter';
 import type { TabSizeOption } from '../utils/markdownTabIndent';
 import { isElectronEnv, readLocalStorage, writeLocalStorage } from '../utils/storage';
+import { isWailsDesktopBridgeActive } from '../utils/wailsBridge';
 
 const LEGACY_DRAFT_STORAGE_KEY = 'mermaid-flow-editor:draft';
 const EDITOR_MODE_STORAGE_KEY = 'mermaid-flow-editor:editor-mode';
@@ -64,6 +65,9 @@ function loadInitialEditorMode(
 function hasLaunchFileQuery(): boolean {
   if (typeof window === 'undefined') {
     return false;
+  }
+  if (window.__DESKTOP_LAUNCH_FILE__) {
+    return true;
   }
   try {
     return new URLSearchParams(window.location.search).get('launchFile') === '1';
@@ -266,6 +270,10 @@ export function useDocumentTabs({
 
   useEffect(() => {
     const hasAnyDirty = tabs.some((tab) => tab.isDirty);
+    void window.electronAPI?.setHasUnsavedChanges?.(hasAnyDirty);
+    if (isWailsDesktopBridgeActive()) {
+      return;
+    }
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
       if (!hasAnyDirty) {
         return;

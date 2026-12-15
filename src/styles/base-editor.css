@@ -31,6 +31,7 @@ body,
 }
 
 .app-shell {
+  --wails-drop-target: drop;
   display: flex;
   flex-direction: column;
   width: 100%;

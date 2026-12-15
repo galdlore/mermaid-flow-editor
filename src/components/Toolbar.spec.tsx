@@ -33,6 +33,7 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof Toolbar>> 
     onItalic: vi.fn(),
     onStrike: vi.fn(),
     onInlineCode: vi.fn(),
+    onClearFormatting: vi.fn(),
     onLink: vi.fn(),
     onInsertImage: vi.fn(),
     onInsertCloudLink: vi.fn(),
@@ -42,6 +43,7 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof Toolbar>> 
     onQuote: vi.fn(),
     onCodeBlock: vi.fn(),
     onInsertFootnote: vi.fn(),
+    onInsertLineBreak: vi.fn(),
     onHorizontalRule: vi.fn(),
     onInsertExtended: vi.fn(),
     onInsertTable: vi.fn(),
@@ -184,5 +186,15 @@ describe('Toolbar', () => {
     fireEvent.click(extBtn);
     fireEvent.click(screen.getByRole('menuitem', { name: /目次を挿入/ }));
     expect(props.onInsertExtended).toHaveBeenCalledWith('toc');
+  });
+
+  it('triggers clear formatting and line break callbacks from toolbar buttons', () => {
+    const props = renderToolbar();
+
+    fireEvent.click(screen.getByRole('button', { name: '書式をクリア (Ctrl+\\)' }));
+    expect(props.onClearFormatting).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '改行を挿入 (<br> / Shift+Enter)' }));
+    expect(props.onInsertLineBreak).toHaveBeenCalledTimes(1);
   });
 });

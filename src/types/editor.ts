@@ -136,6 +136,8 @@ export interface ElectronAPI {
   consumePendingExternalFiles?: () => Promise<ExternalFileOpenPayload[]>;
   onExternalFileOpened?: (listener: (payload: ExternalFileOpenPayload) => void) => () => void;
   remoteRequest?: (payload: RemoteRequestPayload) => Promise<RemoteRequestIpcResult>;
+  openExternalUrl?: (url: string) => Promise<void> | void;
+  setHasUnsavedChanges?: (dirty: boolean) => Promise<void> | void;
 }
 
 declare global {

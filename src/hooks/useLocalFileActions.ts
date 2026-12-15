@@ -30,6 +30,7 @@ import {
   savePdfFile,
   setBrowserFileHandle,
 } from '../utils/fileAdapter';
+import { isWailsDesktopBridgeActive } from '../utils/wailsBridge';
 import {
   buildExportDocumentTitle,
   buildExportHtmlDocument,
@@ -614,6 +615,10 @@ export function useLocalFileActions({
       }
       event.preventDefault();
       resetDragState();
+
+      if (isWailsDesktopBridgeActive()) {
+        return;
+      }
 
       if (mermaidModalOpen || !event.dataTransfer) {
         return;

@@ -1,5 +1,6 @@
 import type { HeadingLevel } from '../../utils/codeLanguages';
 import type { ExtendedMarkdownInsertKind } from '../../utils/markdownOutline';
+import type { TabSizeOption } from '../../utils/markdownTabIndent';
 import type { SearchOptions } from '../../utils/searchReplace';
 import type { WysiwygSearchSummary } from './searchPlugin';
 
@@ -10,6 +11,7 @@ export interface WysiwygEditorHandle {
   applyItalic: () => void;
   applyStrike: () => void;
   applyInlineCode: () => void;
+  clearFormatting: () => void;
   applyLink: (placeholder: string) => void;
   insertImage: (src: string, alt: string) => void;
   getSelectedText: () => string;
@@ -20,6 +22,7 @@ export interface WysiwygEditorHandle {
   applyQuote: () => void;
   applyCodeBlock: (language?: string) => void;
   insertFootnote: (label: string, noteText: string) => void;
+  insertLineBreak: () => void;
   insertHorizontalRule: () => void;
   insertTable: (rows: number, cols: number) => void;
   insertMermaidBlock: (code: string) => void;
@@ -46,6 +49,7 @@ export interface WysiwygEditorProps {
   onOpenFootnoteInsert?: () => void;
   onOpenMarkdownLink?: (href: string) => void;
   onSearchSummaryChange?: (summary: WysiwygSearchSummary) => void;
+  tabSize?: TabSizeOption;
 }
 
 export type WysiwygMenuState =
