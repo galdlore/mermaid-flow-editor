@@ -3,18 +3,18 @@ chcp 65001 > nul
 setlocal
 cd /d "%~dp0"
 
-echo [1/1] Go (Wails) 軽量デスクトップ版をビルドしています...
+echo [1/1] Go (Wails) build lite desktop application...
 call npm run build:wails
 if errorlevel 1 (
   echo.
-  echo ビルド中にエラーが発生しました。
+  echo An error occurred during the build.
   pause
   exit /b 1
 )
 
 echo.
-echo 完了しました: %~dp0wails\build\bin\mermaid-markdown-editor.exe
-echo .md ファイルの関連付けを行う場合は、以下を実行してください:
+echo Completed: %~dp0wails\build\bin\mermaid-flow-editor.exe
+echo To associate .md files, run:
 echo   %~dp0wails\register-file-association.bat
 echo.
 pause
