@@ -1,6 +1,6 @@
 # 依存パッケージとビルド成果物
 node_modules/
-dist/
+/dist/
 dist-electron/
 dist-chrome/
 dist-extension/

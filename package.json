@@ -12,7 +12,7 @@
     "build": "tsc --noEmit && npm run compile:electron && vite build",
     "build:extension": "tsc --noEmit && vite build && npm run compile:chrome && node dist-chrome/build-extension.js",
     "build:wails": "tsc --noEmit && vite build && node wails/sync-frontend.mjs && node wails/run-wails-build.mjs",
-    "test:wails": "node -e \"const { execFileSync } = require('node:child_process'); execFileSync('go', ['test', './...'], { cwd: 'wails', stdio: 'inherit' });\"",
+    "test:wails": "node -e \"const fs = require('node:fs'); const { execFileSync } = require('node:child_process'); fs.mkdirSync('wails/frontend/dist', { recursive: true }); if (fs.readdirSync('wails/frontend/dist').length === 0) fs.writeFileSync('wails/frontend/dist/.gitkeep', ''); execFileSync('go', ['test', './...'], { cwd: 'wails', stdio: 'inherit' });\"",
     "dist": "npm run build && electron-builder --publish never",
     "test:unit": "node --test \"src/utils/*.test.ts\"",
     "test:ui": "vitest run",
