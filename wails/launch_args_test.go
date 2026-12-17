@@ -35,6 +35,33 @@ func TestExtractMarkdownFilePathsFromArgv(t *testing.T) {
 	}
 }
 
+func TestExtractMarkdownFilePathsFromArgs(t *testing.T) {
+	workDir := filepath.Join("C:", "workspace")
+	if filepath.Separator != '\\' {
+		workDir = "/workspace"
+	}
+
+	single := ExtractMarkdownFilePathsFromArgs([]string{"notes/second.md"}, workDir)
+	wantSingle := []string{
+		NormalizeAuthorizedPath(filepath.Join(workDir, "notes", "second.md")),
+	}
+	if !reflect.DeepEqual(single, wantSingle) {
+		t.Fatalf("single ExtractMarkdownFilePathsFromArgs() = %v, want %v", single, wantSingle)
+	}
+
+	multi := ExtractMarkdownFilePathsFromArgs(
+		[]string{`"docs/first.md"`, "docs/SECOND.markdown", "ignored.png"},
+		workDir,
+	)
+	wantMulti := []string{
+		NormalizeAuthorizedPath(filepath.Join(workDir, "docs", "first.md")),
+		NormalizeAuthorizedPath(filepath.Join(workDir, "docs", "SECOND.markdown")),
+	}
+	if !reflect.DeepEqual(multi, wantMulti) {
+		t.Fatalf("multi ExtractMarkdownFilePathsFromArgs() = %v, want %v", multi, wantMulti)
+	}
+}
+
 func TestExtractMarkdownFilePathsFromFileURL(t *testing.T) {
 	if filepath.Separator != '\\' {
 		t.Skip("Windows file:/// URL test")

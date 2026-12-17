@@ -120,6 +120,29 @@ export default function FindReplaceBar({
     }
   };
 
+  const insertEscapeIntoInput = (
+    inputEl: HTMLInputElement | null,
+    currentVal: string,
+    escapeSeq: '\\t' | '\\n',
+    onChangeVal: (next: string) => void
+  ): void => {
+    const start = inputEl?.selectionStart ?? currentVal.length;
+    const end = inputEl?.selectionEnd ?? currentVal.length;
+    const nextVal = currentVal.slice(0, start) + escapeSeq + currentVal.slice(end);
+    onChangeVal(nextVal);
+    if (!options.useRegex && !options.useEscape) {
+      onChangeOptions({ ...options, useEscape: true });
+    }
+    requestAnimationFrame(() => {
+      if (!inputEl) {
+        return;
+      }
+      inputEl.focus();
+      const cursor = start + escapeSeq.length;
+      inputEl.setSelectionRange(cursor, cursor);
+    });
+  };
+
   const hasMatches = matchCount > 0 && !error;
   const countLabel =
     !query || error
@@ -190,13 +213,59 @@ export default function FindReplaceBar({
               type="button"
               className={`find-opt-btn ${options.useRegex ? 'is-active' : ''}`}
               aria-pressed={options.useRegex}
-              onClick={() =>
-                onChangeOptions({ ...options, useRegex: !options.useRegex })
-              }
+              onClick={() => {
+                const nextUseRegex = !options.useRegex;
+                onChangeOptions({
+                  ...options,
+                  useRegex: nextUseRegex,
+                  useEscape: nextUseRegex ? false : options.useEscape,
+                });
+              }}
               title={t.findReplace.regexTitle}
               aria-label={t.findReplace.regexTitle}
             >
               <Regex size={14} />
+            </button>
+            <button
+              type="button"
+              className={`find-opt-btn find-opt-mono ${options.useEscape ? 'is-active' : ''}`}
+              aria-pressed={Boolean(options.useEscape)}
+              onClick={() => {
+                const nextUseEscape = !options.useEscape;
+                onChangeOptions({
+                  ...options,
+                  useEscape: nextUseEscape,
+                  useRegex: nextUseEscape ? false : options.useRegex,
+                });
+              }}
+              title={t.findReplace.escapeModeTitle}
+              aria-label={t.findReplace.escapeModeTitle}
+            >
+              {t.findReplace.escapeModeLabel}
+            </button>
+            <button
+              type="button"
+              className="find-escape-chip"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                insertEscapeIntoInput(findInputRef.current, query, '\\t', onChangeQuery)
+              }
+              title={t.findReplace.insertTabTitle}
+              aria-label={`${t.findReplace.findPlaceholder} ${t.findReplace.insertTabTitle}`}
+            >
+              \t
+            </button>
+            <button
+              type="button"
+              className="find-escape-chip"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                insertEscapeIntoInput(findInputRef.current, query, '\\n', onChangeQuery)
+              }
+              title={t.findReplace.insertNewlineTitle}
+              aria-label={`${t.findReplace.findPlaceholder} ${t.findReplace.insertNewlineTitle}`}
+            >
+              \n
             </button>
           </div>
         </div>
@@ -290,6 +359,42 @@ export default function FindReplaceBar({
               placeholder={t.findReplace.replacePlaceholder}
               aria-label={t.findReplace.replacePlaceholder}
             />
+            <div className="find-opt-group">
+              <button
+                type="button"
+                className="find-escape-chip"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  insertEscapeIntoInput(
+                    replaceInputRef.current,
+                    replacement,
+                    '\\t',
+                    onChangeReplacement
+                  )
+                }
+                title={t.findReplace.insertTabTitle}
+                aria-label={`${t.findReplace.replacePlaceholder} ${t.findReplace.insertTabTitle}`}
+              >
+                \t
+              </button>
+              <button
+                type="button"
+                className="find-escape-chip"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  insertEscapeIntoInput(
+                    replaceInputRef.current,
+                    replacement,
+                    '\\n',
+                    onChangeReplacement
+                  )
+                }
+                title={t.findReplace.insertNewlineTitle}
+                aria-label={`${t.findReplace.replacePlaceholder} ${t.findReplace.insertNewlineTitle}`}
+              >
+                \n
+              </button>
+            </div>
           </div>
           <button
             type="button"

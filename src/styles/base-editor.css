@@ -1070,6 +1070,109 @@ body,
   background-color: var(--bg-surface);
 }
 
+.split-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.split-rect-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.split-rect-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background-color: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  color: var(--accent-color);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.split-rect-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--accent-color);
+  border-radius: 5px;
+  background-color: var(--accent-color);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.split-rect-copy-btn:hover {
+  opacity: 0.92;
+}
+
+.markdown-textarea-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--bg-surface);
+}
+
+.markdown-textarea-stage.is-rect-mode .markdown-textarea {
+  white-space: pre;
+  overflow: auto;
+  cursor: crosshair;
+}
+
+.markdown-textarea-stage.has-rect-selection .markdown-textarea {
+  position: relative;
+  z-index: 2;
+  background-color: transparent;
+}
+
+.markdown-textarea-stage.has-rect-selection .markdown-textarea::selection {
+  background: transparent;
+}
+
+.markdown-textarea-rect-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 16px;
+  font-family: var(--font-editor);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre;
+  pointer-events: none;
+  overflow: visible;
+  user-select: none;
+}
+
+.rect-line-row {
+  height: 1.65em;
+  line-height: 1.65;
+  color: transparent;
+}
+
+.rect-line-prefix {
+  color: transparent;
+}
+
+mark.rect-line-selected {
+  background-color: rgba(37, 99, 235, 0.24);
+  color: transparent;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.45);
+}
+
 .markdown-preview-scroll {
   flex: 1;
   overflow-y: auto;

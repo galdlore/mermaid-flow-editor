@@ -1,13 +1,18 @@
 import {
   forwardRef, lazy, Suspense, useCallback, useDeferredValue, useEffect,
-  useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent,
+  useImperativeHandle, useMemo, useRef, useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  BoxSelect,
   ChevronDown,
+  Copy,
   FileText,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -52,6 +57,19 @@ import {
   collectPreviewSourceAnchors,
   interpolateScrollPosition,
 } from '../utils/splitScrollSync';
+import {
+  deleteRectangularSelection,
+  extractRectangularText,
+  getCharDisplayWidth,
+  getLineVisualColumn,
+  getRectangularSelectionMetrics,
+  normalizeRectSelection,
+  offsetToRectCell,
+  replaceRectangularSelection,
+  resolveLineCharSpan,
+  type RectCell,
+  type RectangularSelection,
+} from '../utils/rectangularSelection';
 import FindReplaceBar from './FindReplaceBar';
 import OutlinePanel from './OutlinePanel';
 import type { WysiwygSearchSummary } from './wysiwyg/searchPlugin';
@@ -149,6 +167,8 @@ export interface MarkdownEditorProps {
   onOpenRegexAssistant?: () => void;
   onCloseFindReplace?: () => void;
   onStatusMessage?: (message: string | null) => void;
+  rectSelectionMode?: boolean;
+  onChangeRectSelectionMode?: (next: boolean) => void;
 }
 
 const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
@@ -184,6 +204,8 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       onOpenRegexAssistant,
       onCloseFindReplace,
       onStatusMessage,
+      rectSelectionMode,
+      onChangeRectSelectionMode,
     },
     ref
   ) {
@@ -220,6 +242,30 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       activeIndex: -1,
       truncated: false,
     });
+    const [internalRectMode, setInternalRectMode] = useState(false);
+    const isRectModeControlled = typeof rectSelectionMode === 'boolean';
+    const effectiveRectMode = isRectModeControlled
+      ? Boolean(rectSelectionMode)
+      : internalRectMode;
+    const setEffectiveRectMode = useCallback(
+      (next: boolean): void => {
+        if (!isRectModeControlled) {
+          setInternalRectMode(next);
+        }
+        onChangeRectSelectionMode?.(next);
+      },
+      [isRectModeControlled, onChangeRectSelectionMode]
+    );
+    const [rectSelection, setRectSelection] = useState<RectangularSelection | null>(null);
+    const rectSelectionRef = useRef<RectangularSelection | null>(null);
+    rectSelectionRef.current = rectSelection;
+    const [rectScroll, setRectScroll] = useState<{ top: number; left: number }>({
+      top: 0,
+      left: 0,
+    });
+    const ownRectMutationRef = useRef(false);
+    const measureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const rectDragCleanupRef = useRef<(() => void) | null>(null);
     const prevEditorModeRef = useRef(editorMode);
     const pendingMermaidCountRef = useRef(0);
     const pendingWaitersRef = useRef<Array<() => void>>([]);
@@ -279,10 +325,25 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       prevEditorModeRef.current = editorMode;
       if (editorMode === 'wysiwyg') {
         setMobilePane('wysiwyg');
+        setRectSelection(null);
       } else {
         setMobilePane((prev) => (prev === 'wysiwyg' ? 'edit' : prev));
       }
     }, [editorMode]);
+
+    useEffect(() => {
+      if (ownRectMutationRef.current) {
+        ownRectMutationRef.current = false;
+        return;
+      }
+      setRectSelection(null);
+    }, [value]);
+
+    useEffect(() => {
+      return () => {
+        rectDragCleanupRef.current?.();
+      };
+    }, []);
 
     const mermaidBlocks = useMemo(() => extractMermaidBlocks(value), [value]);
     const mermaidBlocksRef = useRef(mermaidBlocks);
@@ -442,7 +503,8 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
         value,
         targetMatch,
         replaceText,
-        searchOptions.useRegex
+        searchOptions.useRegex,
+        Boolean(searchOptions.useEscape)
       );
       onChange(nextText);
       onStatusMessage?.(t.findReplace.replaceDoneStatus(1));
@@ -459,6 +521,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       normalizedSplitActiveIndex,
       value,
       searchOptions.useRegex,
+      searchOptions.useEscape,
       onChange,
       onStatusMessage,
       t.findReplace,
@@ -685,8 +748,10 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       if (inlineSpec) {
         const [prefix, suffix, placeholder] = inlineSpec;
         if (isWysiwygActive()) {
-          const selected = wysiwygRef.current?.getSelectedText() || placeholder;
-          wysiwygRef.current?.insertText(`${prefix}${selected}${suffix}`);
+          wysiwygRef.current?.applyExtendedInline(
+            kind as 'inlineMath' | 'highlight' | 'superscript' | 'subscript',
+            placeholder
+          );
           return;
         }
         wrapTextareaSelection(prefix, suffix, placeholder);
@@ -946,6 +1011,239 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       applyEdit(result.nextValue, result.nextStart, result.nextEnd);
     };
 
+    const copyTextToClipboard = useCallback((text: string): void => {
+      const fallbackCopy = (): void => {
+        if (typeof document === 'undefined') {
+          return;
+        }
+        try {
+          const prevActive = document.activeElement as HTMLElement | null;
+          const helper = document.createElement('textarea');
+          helper.value = text;
+          helper.setAttribute('readonly', '');
+          helper.style.position = 'fixed';
+          helper.style.left = '-9999px';
+          document.body.appendChild(helper);
+          helper.select();
+          document.execCommand?.('copy');
+          document.body.removeChild(helper);
+          prevActive?.focus?.();
+        } catch {
+          // クリップボード操作不可時は無視する
+        }
+      };
+
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.clipboard?.writeText === 'function'
+      ) {
+        void navigator.clipboard.writeText(text).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    }, []);
+
+    const applyRectEdit = useCallback(
+      (nextValue: string, nextSelection: RectangularSelection): void => {
+        ownRectMutationRef.current = true;
+        setRectSelection(nextSelection);
+        setSplitTableCtx(null);
+        onChange(nextValue);
+      },
+      [onChange]
+    );
+
+    const handleCopyRectSelection = useCallback((): void => {
+      const activeRect = rectSelectionRef.current;
+      if (!activeRect) {
+        return;
+      }
+      const text = extractRectangularText(value, activeRect, tabSize);
+      const metrics = getRectangularSelectionMetrics(activeRect);
+      copyTextToClipboard(text);
+      onStatusMessage?.(t.editor.rectCopiedStatus(metrics.rows));
+      textareaRef.current?.focus();
+    }, [copyTextToClipboard, onStatusMessage, t.editor, tabSize, value]);
+
+    const hitTestTextareaRectCell = useCallback(
+      (textarea: HTMLTextAreaElement, clientX: number, clientY: number): RectCell => {
+        const rawLines = value.split('\n');
+        const lines = rawLines.map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+        const rect = textarea.getBoundingClientRect();
+        const style =
+          typeof window !== 'undefined' ? window.getComputedStyle(textarea) : null;
+        const paddingTop = Number.parseFloat(style?.paddingTop || '16') || 16;
+        const paddingLeft = Number.parseFloat(style?.paddingLeft || '16') || 16;
+        const fontSize = Number.parseFloat(style?.fontSize || '14') || 14;
+        const parsedLineHeight = Number.parseFloat(style?.lineHeight || '');
+        const lineHeight =
+          Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+            ? parsedLineHeight
+            : fontSize * 1.65;
+
+        const relY = clientY - rect.top - paddingTop + textarea.scrollTop;
+        const line = Math.max(
+          0,
+          Math.min(lines.length - 1, Math.floor(relY / lineHeight))
+        );
+        const relX = Math.max(0, clientX - rect.left - paddingLeft + textarea.scrollLeft);
+        const lineText = lines[line] ?? '';
+
+        let ctx: CanvasRenderingContext2D | null = null;
+        if (typeof document !== 'undefined') {
+          if (!measureCanvasRef.current) {
+            measureCanvasRef.current = document.createElement('canvas');
+          }
+          try {
+            ctx = measureCanvasRef.current.getContext('2d');
+          } catch {
+            ctx = null;
+          }
+        }
+        if (ctx && style) {
+          ctx.font =
+            style.font || `${fontSize}px ${style.fontFamily || 'monospace'}`;
+        }
+
+        const fallbackCharWidth = fontSize * 0.6;
+        const spaceWidth = ctx ? Math.max(1, ctx.measureText(' ').width) : fallbackCharWidth;
+        const measureExpandedWidth = (expanded: string, colCount: number): number =>
+          ctx ? ctx.measureText(expanded).width : colCount * fallbackCharWidth;
+
+        let col = 0;
+        let idx = 0;
+        let expanded = '';
+        let prevWidth = 0;
+
+        while (idx < lineText.length) {
+          const cp = lineText.codePointAt(idx);
+          if (cp === undefined) {
+            break;
+          }
+          const step = cp > 0xffff ? 2 : 1;
+          const w = getCharDisplayWidth(cp, col, tabSize);
+          expanded += cp === 9 ? ' '.repeat(w) : lineText.slice(idx, idx + step);
+          const nextWidth = measureExpandedWidth(expanded, col + w);
+          const midWidth = (prevWidth + nextWidth) / 2;
+          if (relX <= midWidth) {
+            return { line, col };
+          }
+          if (relX <= nextWidth) {
+            return { line, col: col + w };
+          }
+          prevWidth = nextWidth;
+          col += w;
+          idx += step;
+        }
+
+        const extraCols = Math.max(0, Math.round((relX - prevWidth) / spaceWidth));
+        return { line, col: col + extraCols };
+      },
+      [tabSize, value]
+    );
+
+    const handleTextareaMouseDown = (
+      event: ReactMouseEvent<HTMLTextAreaElement>
+    ): void => {
+      const wantsRect =
+        (effectiveRectMode &&
+          event.button === 0 &&
+          !event.ctrlKey &&
+          !event.metaKey) ||
+        (event.altKey && event.button === 0);
+
+      if (!wantsRect) {
+        if (event.button === 0 && rectSelectionRef.current) {
+          setRectSelection(null);
+        }
+        return;
+      }
+
+      event.preventDefault();
+      rectDragCleanupRef.current?.();
+
+      const textarea = event.currentTarget;
+      textarea.focus();
+      const anchor = hitTestTextareaRectCell(textarea, event.clientX, event.clientY);
+      setRectScroll({ top: textarea.scrollTop, left: textarea.scrollLeft });
+      setRectSelection({ anchor, focus: anchor });
+
+      const handleMouseMove = (moveEvent: MouseEvent): void => {
+        const focus = hitTestTextareaRectCell(
+          textarea,
+          moveEvent.clientX,
+          moveEvent.clientY
+        );
+        setRectScroll({ top: textarea.scrollTop, left: textarea.scrollLeft });
+        setRectSelection({ anchor, focus });
+      };
+
+      const cleanup = (): void => {
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', cleanup);
+        if (rectDragCleanupRef.current === cleanup) {
+          rectDragCleanupRef.current = null;
+        }
+      };
+
+      rectDragCleanupRef.current = cleanup;
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', cleanup);
+    };
+
+    const handleTextareaClipboardCopy = (
+      event: ReactClipboardEvent<HTMLTextAreaElement>
+    ): void => {
+      const activeRect = rectSelectionRef.current;
+      if (!activeRect) {
+        return;
+      }
+      event.preventDefault();
+      const text = extractRectangularText(value, activeRect, tabSize);
+      event.clipboardData?.setData('text/plain', text);
+      copyTextToClipboard(text);
+      const metrics = getRectangularSelectionMetrics(activeRect);
+      onStatusMessage?.(t.editor.rectCopiedStatus(metrics.rows));
+    };
+
+    const handleTextareaClipboardCut = (
+      event: ReactClipboardEvent<HTMLTextAreaElement>
+    ): void => {
+      const activeRect = rectSelectionRef.current;
+      if (!activeRect) {
+        return;
+      }
+      event.preventDefault();
+      const text = extractRectangularText(value, activeRect, tabSize);
+      event.clipboardData?.setData('text/plain', text);
+      copyTextToClipboard(text);
+      const metrics = getRectangularSelectionMetrics(activeRect);
+      const result = deleteRectangularSelection(
+        value,
+        activeRect,
+        tabSize,
+        'selection'
+      );
+      applyRectEdit(result.nextValue, result.nextSelection);
+      onStatusMessage?.(t.editor.rectCutStatus(metrics.rows));
+    };
+
+    const handleTextareaClipboardPaste = (
+      event: ReactClipboardEvent<HTMLTextAreaElement>
+    ): void => {
+      const activeRect = rectSelectionRef.current;
+      if (!activeRect) {
+        return;
+      }
+      const pasted = event.clipboardData?.getData('text/plain');
+      if (typeof pasted !== 'string') {
+        return;
+      }
+      event.preventDefault();
+      const result = replaceRectangularSelection(value, activeRect, pasted, tabSize);
+      applyRectEdit(result.nextValue, result.nextSelection);
+    };
+
     const handleTextareaKeyDown = (
       event: KeyboardEvent<HTMLTextAreaElement>
     ): void => {
@@ -954,6 +1252,113 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       }
 
       const target = event.currentTarget;
+      const isMod = event.ctrlKey || event.metaKey;
+
+      const isRectArrow =
+        (event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown' ||
+          event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight') &&
+        !isMod &&
+        ((event.altKey && event.shiftKey) ||
+          (effectiveRectMode && event.shiftKey && !event.altKey));
+
+      if (isRectArrow) {
+        event.preventDefault();
+        const lineCount = value.split('\n').length;
+        const base: RectangularSelection = rectSelectionRef.current ?? {
+          anchor: offsetToRectCell(value, target.selectionStart, tabSize),
+          focus: offsetToRectCell(value, target.selectionStart, tabSize),
+        };
+        const deltaLine =
+          event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+        const deltaCol =
+          event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+        const nextFocus: RectCell = {
+          line: Math.max(0, Math.min(lineCount - 1, base.focus.line + deltaLine)),
+          col: Math.max(0, base.focus.col + deltaCol),
+        };
+        setRectScroll({ top: target.scrollTop, left: target.scrollLeft });
+        setRectSelection({ anchor: base.anchor, focus: nextFocus });
+        return;
+      }
+
+      const activeRect = rectSelectionRef.current;
+      if (activeRect) {
+        const lowerKey = event.key.toLowerCase();
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === 'c') {
+          event.preventDefault();
+          handleCopyRectSelection();
+          return;
+        }
+        if (isMod && !event.altKey && !event.shiftKey && lowerKey === 'x') {
+          event.preventDefault();
+          const text = extractRectangularText(value, activeRect, tabSize);
+          const metrics = getRectangularSelectionMetrics(activeRect);
+          copyTextToClipboard(text);
+          const result = deleteRectangularSelection(
+            value,
+            activeRect,
+            tabSize,
+            'selection'
+          );
+          applyRectEdit(result.nextValue, result.nextSelection);
+          onStatusMessage?.(t.editor.rectCutStatus(metrics.rows));
+          return;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setRectSelection(null);
+          return;
+        }
+        if (!isMod && !event.altKey && event.key === 'Backspace') {
+          event.preventDefault();
+          const result = deleteRectangularSelection(
+            value,
+            activeRect,
+            tabSize,
+            'backward'
+          );
+          applyRectEdit(result.nextValue, result.nextSelection);
+          return;
+        }
+        if (!isMod && !event.altKey && event.key === 'Delete') {
+          event.preventDefault();
+          const result = deleteRectangularSelection(
+            value,
+            activeRect,
+            tabSize,
+            'forward'
+          );
+          applyRectEdit(result.nextValue, result.nextSelection);
+          return;
+        }
+        if (!isMod && !event.altKey && event.key.length === 1) {
+          event.preventDefault();
+          const result = replaceRectangularSelection(
+            value,
+            activeRect,
+            event.key,
+            tabSize
+          );
+          applyRectEdit(result.nextValue, result.nextSelection);
+          return;
+        }
+        if (
+          !event.shiftKey &&
+          (event.key === 'ArrowUp' ||
+            event.key === 'ArrowDown' ||
+            event.key === 'ArrowLeft' ||
+            event.key === 'ArrowRight')
+        ) {
+          setRectSelection(null);
+        }
+      } else if (effectiveRectMode && event.key === 'Escape') {
+        event.preventDefault();
+        setEffectiveRectMode(false);
+        return;
+      }
+
       if ((event.ctrlKey || event.metaKey) && !event.altKey) {
         const key = event.key.toLowerCase();
         if (key === 'b' && !event.shiftKey) {
@@ -1162,6 +1567,45 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
       [editorMode, mobilePane, value]
     );
 
+    const rectMetrics = useMemo(
+      () => getRectangularSelectionMetrics(rectSelection),
+      [rectSelection]
+    );
+
+    const rectBackdropData = useMemo(() => {
+      if (!rectSelection) {
+        return null;
+      }
+      const norm = normalizeRectSelection(rectSelection);
+      const rawLines = value.split('\n');
+      const maxLine = Math.max(0, rawLines.length - 1);
+      const startLine = Math.min(norm.startLine, maxLine);
+      const endLine = Math.min(norm.endLine, maxLine);
+      const rows: Array<{ key: number; prefix: string; selected: string }> = [];
+
+      for (let i = startLine; i <= endLine; i += 1) {
+        const raw = rawLines[i] ?? '';
+        const clean = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+        const span = resolveLineCharSpan(clean, norm.startCol, norm.endCol, tabSize);
+        const lineWidth = getLineVisualColumn(clean, clean.length, tabSize);
+        const prefixPad =
+          lineWidth < norm.startCol ? ' '.repeat(norm.startCol - lineWidth) : '';
+        const missingSelectedCols =
+          norm.endCol > norm.startCol
+            ? Math.max(0, norm.endCol - Math.max(norm.startCol, lineWidth))
+            : 0;
+        const selected =
+          span.text + (missingSelectedCols > 0 ? ' '.repeat(missingSelectedCols) : '');
+        rows.push({
+          key: i,
+          prefix: clean.slice(0, span.startChar) + prefixPad,
+          selected: selected || '\u200B',
+        });
+      }
+
+      return { startLine, rows };
+    }, [rectSelection, tabSize, value]);
+
     const mobilePaneButtons: Array<{
       id: 'wysiwyg' | 'edit' | 'preview';
       label: string;
@@ -1290,131 +1734,215 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
             <section className="editor-pane-left">
               <div className="pane-header">
                 <span>{t.editor.editorPaneHeader}</span>
-                {splitTableCtx ? (
-                  <div className="split-table-actions">
+                <div className="split-header-right">
+                  {splitTableCtx ? (
+                    <div className="split-table-actions">
+                      <button
+                        type="button"
+                        className={`wysiwyg-table-btn ${
+                          splitTableCtx.alignments[splitTableCtx.colIndex] === 'left'
+                            ? 'is-active'
+                            : ''
+                        }`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) =>
+                            setMarkdownTableColumnAlignment(text, ctx, 'left')
+                          )
+                        }
+                        title={t.editor.splitTableAlignLeftTitle}
+                        aria-label={t.editor.splitTableAlignLeftTitle}
+                      >
+                        <AlignLeft size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`wysiwyg-table-btn ${
+                          splitTableCtx.alignments[splitTableCtx.colIndex] === 'center'
+                            ? 'is-active'
+                            : ''
+                        }`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) =>
+                            setMarkdownTableColumnAlignment(text, ctx, 'center')
+                          )
+                        }
+                        title={t.editor.splitTableAlignCenterTitle}
+                        aria-label={t.editor.splitTableAlignCenterTitle}
+                      >
+                        <AlignCenter size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`wysiwyg-table-btn ${
+                          splitTableCtx.alignments[splitTableCtx.colIndex] === 'right'
+                            ? 'is-active'
+                            : ''
+                        }`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) =>
+                            setMarkdownTableColumnAlignment(text, ctx, 'right')
+                          )
+                        }
+                        title={t.editor.splitTableAlignRightTitle}
+                        aria-label={t.editor.splitTableAlignRightTitle}
+                      >
+                        <AlignRight size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="wysiwyg-table-btn"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) =>
+                            insertMarkdownTableRowAfter(text, ctx)
+                          )
+                        }
+                      >
+                        {t.editor.splitTableAddRowLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="wysiwyg-table-btn"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) =>
+                            insertMarkdownTableColAfter(text, ctx)
+                          )
+                        }
+                      >
+                        {t.editor.splitTableAddColLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="wysiwyg-table-btn"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() =>
+                          runSplitTableAction((text, ctx) => formatMarkdownTable(text, ctx))
+                        }
+                      >
+                        {t.editor.splitTableFormatLabel}
+                      </button>
+                    </div>
+                  ) : !rectMetrics.hasArea ? (
+                    <span className="split-shortcut-hint">{t.editor.splitShortcutHint}</span>
+                  ) : null}
+                  <div className="split-rect-controls">
+                    {rectMetrics.hasArea && (
+                      <>
+                        <span className="split-rect-badge">
+                          {t.editor.rectSizeBadge(rectMetrics.rows, rectMetrics.cols)}
+                        </span>
+                        <button
+                          type="button"
+                          className="split-rect-copy-btn"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={handleCopyRectSelection}
+                          title={t.editor.rectCopyBtnTitle}
+                          aria-label={t.editor.rectCopyBtnTitle}
+                        >
+                          <Copy size={12} />
+                          <span>{t.editor.rectCopyBtnLabel}</span>
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
-                      className={`wysiwyg-table-btn ${
-                        splitTableCtx.alignments[splitTableCtx.colIndex] === 'left'
-                          ? 'is-active'
-                          : ''
-                      }`}
+                      className={`split-scroll-sync-btn ${effectiveRectMode ? 'is-active' : ''}`}
+                      aria-pressed={effectiveRectMode}
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) =>
-                          setMarkdownTableColumnAlignment(text, ctx, 'left')
-                        )
-                      }
-                      title={t.editor.splitTableAlignLeftTitle}
-                      aria-label={t.editor.splitTableAlignLeftTitle}
+                      onClick={() => {
+                        const next = !effectiveRectMode;
+                        setEffectiveRectMode(next);
+                        if (!next) {
+                          setRectSelection(null);
+                        } else {
+                          onStatusMessage?.(t.editor.rectModeEnabledStatus);
+                        }
+                      }}
+                      title={t.editor.rectSelectToggleTitle}
                     >
-                      <AlignLeft size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`wysiwyg-table-btn ${
-                        splitTableCtx.alignments[splitTableCtx.colIndex] === 'center'
-                          ? 'is-active'
-                          : ''
-                      }`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) =>
-                          setMarkdownTableColumnAlignment(text, ctx, 'center')
-                        )
-                      }
-                      title={t.editor.splitTableAlignCenterTitle}
-                      aria-label={t.editor.splitTableAlignCenterTitle}
-                    >
-                      <AlignCenter size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`wysiwyg-table-btn ${
-                        splitTableCtx.alignments[splitTableCtx.colIndex] === 'right'
-                          ? 'is-active'
-                          : ''
-                      }`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) =>
-                          setMarkdownTableColumnAlignment(text, ctx, 'right')
-                        )
-                      }
-                      title={t.editor.splitTableAlignRightTitle}
-                      aria-label={t.editor.splitTableAlignRightTitle}
-                    >
-                      <AlignRight size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="wysiwyg-table-btn"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) =>
-                          insertMarkdownTableRowAfter(text, ctx)
-                        )
-                      }
-                    >
-                      {t.editor.splitTableAddRowLabel}
-                    </button>
-                    <button
-                      type="button"
-                      className="wysiwyg-table-btn"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) =>
-                          insertMarkdownTableColAfter(text, ctx)
-                        )
-                      }
-                    >
-                      {t.editor.splitTableAddColLabel}
-                    </button>
-                    <button
-                      type="button"
-                      className="wysiwyg-table-btn"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() =>
-                        runSplitTableAction((text, ctx) => formatMarkdownTable(text, ctx))
-                      }
-                    >
-                      {t.editor.splitTableFormatLabel}
+                      <BoxSelect size={12} />
+                      <span>{t.editor.rectSelectLabel}</span>
                     </button>
                   </div>
-                ) : (
-                  <span className="split-shortcut-hint">{t.editor.splitShortcutHint}</span>
-                )}
+                </div>
               </div>
-              <textarea
-                ref={textareaRef}
-                className="markdown-textarea"
-                style={{ tabSize }}
-                value={value}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  onChange(next);
-                  syncSplitTableContext(next, event.target.selectionStart);
-                }}
-                onSelect={(event) =>
-                  syncSplitTableContext(value, event.currentTarget.selectionStart)
-                }
-                onClick={(event) =>
-                  syncSplitTableContext(value, event.currentTarget.selectionStart)
-                }
-                onKeyUp={(event) =>
-                  syncSplitTableContext(value, event.currentTarget.selectionStart)
-                }
-                onFocus={(event) =>
-                  syncSplitTableContext(value, event.currentTarget.selectionStart)
-                }
-                onKeyDown={handleTextareaKeyDown}
-                onScroll={() => syncSplitScroll('left')}
-                onWheel={() => handlePaneUserInteract('left')}
-                onPointerDown={() => handlePaneUserInteract('left')}
-                onTouchStart={() => handlePaneUserInteract('left')}
-                placeholder={t.editor.editorPlaceholder}
-                spellCheck={false}
-              />
+              <div
+                className={`markdown-textarea-stage ${
+                  effectiveRectMode || rectSelection !== null ? 'is-rect-mode' : ''
+                } ${rectSelection !== null ? 'has-rect-selection' : ''}`}
+              >
+                {rectBackdropData && (
+                  <div
+                    className="markdown-textarea-rect-backdrop"
+                    style={{
+                      tabSize,
+                      transform: `translate(${-rectScroll.left}px, ${-rectScroll.top}px)`,
+                    }}
+                    aria-hidden="true"
+                  >
+                    {rectBackdropData.startLine > 0 && (
+                      <div
+                        style={{
+                          height: `calc(${rectBackdropData.startLine} * 1.65em)`,
+                        }}
+                      />
+                    )}
+                    {rectBackdropData.rows.map((row) => (
+                      <div key={row.key} className="rect-line-row">
+                        <span className="rect-line-prefix">{row.prefix}</span>
+                        <mark className="rect-line-selected">{row.selected}</mark>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <textarea
+                  ref={textareaRef}
+                  className="markdown-textarea"
+                  style={{ tabSize }}
+                  value={value}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setRectSelection(null);
+                    onChange(next);
+                    syncSplitTableContext(next, event.target.selectionStart);
+                  }}
+                  onSelect={(event) =>
+                    syncSplitTableContext(value, event.currentTarget.selectionStart)
+                  }
+                  onClick={(event) =>
+                    syncSplitTableContext(value, event.currentTarget.selectionStart)
+                  }
+                  onKeyUp={(event) =>
+                    syncSplitTableContext(value, event.currentTarget.selectionStart)
+                  }
+                  onFocus={(event) =>
+                    syncSplitTableContext(value, event.currentTarget.selectionStart)
+                  }
+                  onMouseDown={handleTextareaMouseDown}
+                  onCopy={handleTextareaClipboardCopy}
+                  onCut={handleTextareaClipboardCut}
+                  onPaste={handleTextareaClipboardPaste}
+                  onKeyDown={handleTextareaKeyDown}
+                  onScroll={(event) => {
+                    if (rectSelectionRef.current) {
+                      setRectScroll({
+                        top: event.currentTarget.scrollTop,
+                        left: event.currentTarget.scrollLeft,
+                      });
+                    }
+                    syncSplitScroll('left');
+                  }}
+                  onWheel={() => handlePaneUserInteract('left')}
+                  onPointerDown={() => handlePaneUserInteract('left')}
+                  onTouchStart={() => handlePaneUserInteract('left')}
+                  placeholder={t.editor.editorPlaceholder}
+                  spellCheck={false}
+                />
+              </div>
             </section>
           )}
 

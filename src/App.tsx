@@ -52,6 +52,7 @@ export default function App() {
   const [replaceText, setReplaceText] = useState('');
   const [searchOptions, setSearchOptions] = useState<SearchOptions>(DEFAULT_SEARCH_OPTIONS);
   const [regexAssistantOpen, setRegexAssistantOpen] = useState(false);
+  const [rectSelectionMode, setRectSelectionMode] = useState(false);
   const [externalPopoverRequest, setExternalPopoverRequest] = useState<{
     kind: 'image' | 'footnote';
     seq: number;
@@ -228,11 +229,24 @@ export default function App() {
   );
   const handleCloseRegexAssistant = useCallback(() => setRegexAssistantOpen(false), []);
 
+  const formatPreFillQuery = useCallback(
+    (selected: string): string => {
+      if (searchOptions.useRegex) {
+        return escapeRegexLiteral(selected);
+      }
+      if (searchOptions.useEscape) {
+        return selected.replace(/\\/g, '\\\\');
+      }
+      return selected;
+    },
+    [searchOptions.useEscape, searchOptions.useRegex]
+  );
+
   const openFindReplaceBar = useCallback(
     (expandReplace: boolean): void => {
       const selected = editorRef.current?.getSelectedText() ?? '';
       if (selected && !selected.includes('\n')) {
-        setSearchQuery(searchOptions.useRegex ? escapeRegexLiteral(selected) : selected);
+        setSearchQuery(formatPreFillQuery(selected));
       }
       setFindReplaceOpen(true);
       if (expandReplace) {
@@ -240,7 +254,7 @@ export default function App() {
       }
       setFindFocusTrigger((prev) => prev + 1);
     },
-    [searchOptions.useRegex]
+    [formatPreFillQuery]
   );
 
   const handleOpenFind = useCallback(() => openFindReplaceBar(false), [openFindReplaceBar]);
@@ -252,12 +266,12 @@ export default function App() {
       }
       const selected = editorRef.current?.getSelectedText() ?? '';
       if (selected && !selected.includes('\n')) {
-        setSearchQuery(searchOptions.useRegex ? escapeRegexLiteral(selected) : selected);
+        setSearchQuery(formatPreFillQuery(selected));
       }
       setFindFocusTrigger((n) => n + 1);
       return true;
     });
-  }, [searchOptions.useRegex]);
+  }, [formatPreFillQuery]);
   const handleToggleReplaceExpanded = useCallback(() => {
     setReplaceExpanded((prev) => !prev);
   }, []);
@@ -418,6 +432,32 @@ export default function App() {
     handleNewTab,
   };
 
+  useEffect(() => {
+    if (editorMode === 'wysiwyg') {
+      setRectSelectionMode(false);
+    }
+  }, [editorMode]);
+
+  useEffect(() => {
+    setRectSelectionMode(false);
+  }, [activeTab.id]);
+
+  const handleToggleRectSelection = useCallback(() => {
+    if (editorMode === 'wysiwyg') {
+      handleChangeEditorMode('split');
+      setRectSelectionMode(true);
+      setStatusMessage(t.editor.rectModeEnabledStatus);
+      return;
+    }
+    setRectSelectionMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setStatusMessage(t.editor.rectModeEnabledStatus);
+      }
+      return next;
+    });
+  }, [editorMode, handleChangeEditorMode, t.editor.rectModeEnabledStatus]);
+
   const handleToggleEditorMode = useCallback(() => {
     const { editorMode: currentMode, handleChangeEditorMode: changeMode } =
       toolbarActionsRef.current;
@@ -548,6 +588,8 @@ export default function App() {
         onToggleOutline={handleToggleOutline}
         findReplaceOpen={findReplaceOpen}
         onToggleFindReplace={handleToggleFindReplace}
+        rectSelectionMode={rectSelectionMode}
+        onToggleRectSelection={handleToggleRectSelection}
         onOpenSettings={handleOpenSettings}
         onOpenHelp={handleStableOpenHelp}
         onHeading={handleStableHeading}
@@ -629,6 +671,8 @@ export default function App() {
           onOpenRegexAssistant={handleOpenRegexAssistant}
           onCloseFindReplace={handleCloseFindReplace}
           onStatusMessage={setStatusMessage}
+          rectSelectionMode={rectSelectionMode}
+          onChangeRectSelectionMode={setRectSelectionMode}
         />
       </main>
 

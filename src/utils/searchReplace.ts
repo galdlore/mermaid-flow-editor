@@ -4,6 +4,7 @@ export interface SearchOptions {
   caseSensitive: boolean;
   wholeWord: boolean;
   useRegex: boolean;
+  useEscape?: boolean;
   multiline: boolean;
   dotAll: boolean;
 }
@@ -12,6 +13,7 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   caseSensitive: false,
   wholeWord: false,
   useRegex: false,
+  useEscape: false,
   multiline: true,
   dotAll: false,
 };
@@ -46,6 +48,41 @@ export function buildSearchFlags(options: SearchOptions, includeGlobal = false):
   return flags;
 }
 
+/**
+ * エスケープ表記 (`\n`, `\t`, `\r`, `\\`) を実際の改行・タブ・バックスラッシュ文字へ展開する。
+ */
+export function expandEscapeSequences(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      const next = raw[i + 1];
+      if (next === 'n') {
+        out += '\n';
+        i += 1;
+        continue;
+      }
+      if (next === 't') {
+        out += '\t';
+        i += 1;
+        continue;
+      }
+      if (next === 'r') {
+        out += '\r';
+        i += 1;
+        continue;
+      }
+      if (next === '\\') {
+        out += '\\';
+        i += 1;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function compileSearchRegExp(
   query: string,
   options: SearchOptions
@@ -55,7 +92,18 @@ export function compileSearchRegExp(
     return { regex: null, flags };
   }
 
-  let source = options.useRegex ? query : escapeRegexLiteral(query);
+  let source: string;
+  if (options.useRegex) {
+    source = query;
+  } else if (options.useEscape) {
+    const expanded = expandEscapeSequences(query);
+    if (!expanded) {
+      return { regex: null, flags };
+    }
+    source = escapeRegexLiteral(expanded);
+  } else {
+    source = escapeRegexLiteral(query);
+  }
   if (options.wholeWord) {
     source = `\\b(?:${source})\\b`;
   }
@@ -243,18 +291,37 @@ export function computeReplacementText(
   replacement: string,
   match: TextMatch,
   fullText: string,
-  useRegex: boolean
+  useRegexOrOptions: boolean | Pick<SearchOptions, 'useRegex' | 'useEscape'>
 ): string {
-  return useRegex ? expandRegexReplacement(replacement, match, fullText) : replacement;
+  const useRegex =
+    typeof useRegexOrOptions === 'boolean'
+      ? useRegexOrOptions
+      : useRegexOrOptions.useRegex;
+  const useEscape =
+    typeof useRegexOrOptions === 'boolean'
+      ? false
+      : Boolean(useRegexOrOptions.useEscape);
+
+  if (useRegex) {
+    return expandRegexReplacement(replacement, match, fullText);
+  }
+  if (useEscape) {
+    return expandEscapeSequences(replacement);
+  }
+  return replacement;
 }
 
 export function replaceSingleMatch(
   text: string,
   match: TextMatch,
   replacement: string,
-  useRegex: boolean
+  useRegex: boolean,
+  useEscape = false
 ): { nextText: string; insertedStart: number; insertedEnd: number } {
-  const inserted = computeReplacementText(replacement, match, text, useRegex);
+  const inserted = computeReplacementText(replacement, match, text, {
+    useRegex,
+    useEscape,
+  });
   const nextText = text.slice(0, match.start) + inserted + text.slice(match.end);
   return {
     nextText,
@@ -281,7 +348,7 @@ export function replaceAllMatches(
   let cursor = 0;
   for (const match of result.matches) {
     out += text.slice(cursor, match.start);
-    out += computeReplacementText(replacement, match, text, options.useRegex);
+    out += computeReplacementText(replacement, match, text, options);
     cursor = match.end;
   }
   out += text.slice(cursor);

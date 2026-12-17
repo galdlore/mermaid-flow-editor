@@ -255,6 +255,14 @@ export function useLocalFileActions({
       dispatchPayloads(drained);
     }
 
+    const unsubscribe = api.onExternalFileOpened?.((payload) => {
+      if (activeExternalPayloadHandler) {
+        activeExternalPayloadHandler([payload]);
+      } else {
+        bufferedExternalPayloads.push(payload);
+      }
+    });
+
     if (!pendingConsumptionStarted && typeof api.consumePendingExternalFiles === 'function') {
       pendingConsumptionStarted = true;
       void api
@@ -273,14 +281,6 @@ export function useLocalFileActions({
           // 起動時ファイル取得に失敗しても通常起動は継続する
         });
     }
-
-    const unsubscribe = api.onExternalFileOpened?.((payload) => {
-      if (activeExternalPayloadHandler) {
-        activeExternalPayloadHandler([payload]);
-      } else {
-        bufferedExternalPayloads.push(payload);
-      }
-    });
 
     return () => {
       if (activeExternalPayloadHandler === dispatchPayloads) {

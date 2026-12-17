@@ -1,7 +1,7 @@
 import { editorViewCtx } from '@milkdown/kit/core';
 import type { Editor } from '@milkdown/kit/core';
-import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
+import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model';
+import { Plugin, PluginKey, type Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import {
@@ -345,6 +345,35 @@ export function jumpWysiwygSearchMatch(editor: Editor, index: number): WysiwygSe
   return summary;
 }
 
+function applyWysiwygReplacementRange(
+  tr: Transaction,
+  from: number,
+  to: number,
+  nextText: string
+): Transaction {
+  const schema = tr.doc.type.schema;
+  const $from = tr.doc.resolve(from);
+  const hardbreakType = schema.nodes.hardbreak;
+  if (
+    $from.parent.type.name !== 'code_block' &&
+    nextText.includes('\n') &&
+    hardbreakType
+  ) {
+    const parts = nextText.split('\n');
+    const nodes: ProseNode[] = [];
+    parts.forEach((part, idx) => {
+      if (part.length > 0) {
+        nodes.push(schema.text(part));
+      }
+      if (idx < parts.length - 1) {
+        nodes.push(hardbreakType.create());
+      }
+    });
+    return tr.replaceWith(from, to, Fragment.from(nodes));
+  }
+  return tr.insertText(nextText, from, to);
+}
+
 export function replaceActiveWysiwygMatch(
   editor: Editor,
   replacement: string
@@ -373,10 +402,10 @@ export function replaceActiveWysiwygMatch(
       replacement,
       textMatch,
       match.blockText,
-      pluginState.options.useRegex
+      pluginState.options
     );
 
-    const tr = view.state.tr.insertText(nextText, match.from, match.to);
+    const tr = applyWysiwygReplacementRange(view.state.tr, match.from, match.to, nextText);
     const meta: SearchMetaAction = {
       type: 'sync',
       query: pluginState.query,
@@ -402,7 +431,7 @@ export function replaceAllWysiwygMatches(
       return;
     }
 
-    const tr = view.state.tr;
+    let tr = view.state.tr;
     for (let i = pluginState.matches.length - 1; i >= 0; i -= 1) {
       const match = pluginState.matches[i];
       const textMatch: TextMatch = {
@@ -416,9 +445,9 @@ export function replaceAllWysiwygMatches(
         replacement,
         textMatch,
         match.blockText,
-        pluginState.options.useRegex
+        pluginState.options
       );
-      tr.insertText(nextText, match.from, match.to);
+      tr = applyWysiwygReplacementRange(tr, match.from, match.to, nextText);
       count += 1;
     }
 

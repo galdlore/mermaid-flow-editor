@@ -65,9 +65,9 @@ func fileURLToLocalPath(rawURL string) (string, bool) {
 	return filepath.FromSlash(unescapedPath), true
 }
 
-// ExtractMarkdownFilePathsFromArgv はコマンドライン引数から対応拡張子のMarkdownファイルパスを抽出して正規化する。
-func ExtractMarkdownFilePathsFromArgv(argv []string, workingDir string) []string {
-	if len(argv) <= 1 {
+// ExtractMarkdownFilePathsFromArgs は実行ファイル名を含まない引数スライスから対応拡張子のMarkdownファイルパスを抽出して正規化する。
+func ExtractMarkdownFilePathsFromArgs(args []string, workingDir string) []string {
+	if len(args) == 0 {
 		return nil
 	}
 
@@ -75,7 +75,7 @@ func ExtractMarkdownFilePathsFromArgv(argv []string, workingDir string) []string
 	seen := make(map[string]struct{})
 	afterDoubleDash := false
 
-	for _, rawArg := range argv[1:] {
+	for _, rawArg := range args {
 		candidate := strings.TrimSpace(rawArg)
 		if candidate == "" {
 			continue
@@ -124,6 +124,14 @@ func ExtractMarkdownFilePathsFromArgv(argv []string, workingDir string) []string
 	}
 
 	return results
+}
+
+// ExtractMarkdownFilePathsFromArgv はコマンドライン引数から対応拡張子のMarkdownファイルパスを抽出して正規化する。
+func ExtractMarkdownFilePathsFromArgv(argv []string, workingDir string) []string {
+	if len(argv) <= 1 {
+		return nil
+	}
+	return ExtractMarkdownFilePathsFromArgs(argv[1:], workingDir)
 }
 
 // ParseSafeRelativeSegments は相対パスのMarkdownリンクを安全に分解・検証する。

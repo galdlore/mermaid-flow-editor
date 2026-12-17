@@ -20,7 +20,7 @@ import {
 } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { commonmark, linkSchema } from '@milkdown/kit/preset/commonmark';
-import { gfm, remarkGFMPlugin } from '@milkdown/kit/preset/gfm';
+import { gfm, remarkGFMPlugin, strikethroughInputRule } from '@milkdown/kit/preset/gfm';
 import { block, type BlockProvider } from '@milkdown/kit/plugin/block';
 import { cursor, dropIndicatorConfig } from '@milkdown/kit/plugin/cursor';
 import { history } from '@milkdown/kit/plugin/history';
@@ -35,6 +35,34 @@ import {
   tableCellBreakRemarkHandler,
 } from '../utils/remarkTableCellBr';
 import { extendedMarkdownTextRemarkHandler } from '../utils/remarkExtendedMarkdown';
+import {
+  createDetailsContainerViewPlugin,
+  createGithubAlertDecorationPlugin,
+  createMathBlockViewPlugin,
+  createMathInlineViewPlugin,
+  createTocBlockViewPlugin,
+  detailsContainerSchema,
+  detailsSummarySchema,
+  extendedMarkdownRemarkHandlers,
+  highlightInputRule,
+  highlightSchema,
+  mathBlockInputRule,
+  mathBlockSchema,
+  mathInlineInputRule,
+  mathInlineSchema,
+  remarkMathPlugin,
+  remarkWysiwygExtendedPlugin,
+  strikethroughDoubleTildeInputRule,
+  subscriptInputRule,
+  subscriptSchema,
+  superscriptInputRule,
+  superscriptSchema,
+  tocBlockSchema,
+} from './wysiwyg/extendedMarkdown';
+
+const GFM_WITHOUT_SINGLE_TILDE = gfm.filter(
+  (plugin) => plugin !== strikethroughInputRule
+);
 import {
   BLOCK_INSERT_ITEM_DEFS,
   type BlockInsertItemId,
@@ -313,6 +341,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       copyCodeLabel: t.editor.codeCopyLabel,
       copiedCodeLabel: t.editor.codeCopiedLabel,
       copyCodeAria: t.editor.codeCopyAria,
+      mathEditTitle: t.editor.mathEditTitle,
+      mathDoneLabel: t.editor.mathDoneLabel,
+      mathCancelLabel: t.editor.mathCancelLabel,
+      mathPlaceholder: t.editor.mathPlaceholder,
+      tocTitleLabel: t.editor.tocTitleLabel,
+      tocEmptyLabel: t.editor.tocEmptyLabel,
+      detailsToggleAria: t.editor.detailsToggleAria,
     });
     stringsRef.current.editLabel = t.editor.editDiagramLabel;
     stringsRef.current.editTitle = t.editor.editDiagramTitle;
@@ -324,6 +359,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
     stringsRef.current.copyCodeLabel = t.editor.codeCopyLabel;
     stringsRef.current.copiedCodeLabel = t.editor.codeCopiedLabel;
     stringsRef.current.copyCodeAria = t.editor.codeCopyAria;
+    stringsRef.current.mathEditTitle = t.editor.mathEditTitle;
+    stringsRef.current.mathDoneLabel = t.editor.mathDoneLabel;
+    stringsRef.current.mathCancelLabel = t.editor.mathCancelLabel;
+    stringsRef.current.mathPlaceholder = t.editor.mathPlaceholder;
+    stringsRef.current.tocTitleLabel = t.editor.tocTitleLabel;
+    stringsRef.current.tocEmptyLabel = t.editor.tocEmptyLabel;
+    stringsRef.current.detailsToggleAria = t.editor.detailsToggleAria;
 
     const resolvedInsertItems = useMemo<ResolvedBlockInsertItem[]>(
       () =>
@@ -877,6 +919,22 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           flushCurrentMarkdown();
         },
       });
+      const extendedViewDeps = {
+        getStrings: () => stringsRef.current,
+        getLastEmitted: () => lastEmittedRef.current,
+        onSyncExternalMarkdown: (nextMarkdown: string) => {
+          suppressedDocRef.current = null;
+          lastEmittedRef.current = nextMarkdown;
+          onChangeRef.current(nextMarkdown);
+        },
+      };
+      const mathInlineViewPlugin = createMathInlineViewPlugin(extendedViewDeps);
+      const mathBlockViewPlugin = createMathBlockViewPlugin(extendedViewDeps);
+      const tocBlockPlugins = createTocBlockViewPlugin(() => stringsRef.current);
+      const detailsContainerPlugins = createDetailsContainerViewPlugin(
+        () => stringsRef.current
+      );
+      const githubAlertDecorationPlugin = createGithubAlertDecorationPlugin();
       const initMarkdown = initialValueRef.current;
       lastEmittedRef.current = initMarkdown;
 
@@ -889,6 +947,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
             ...prev,
             handlers: {
               ...(prev?.handlers ?? {}),
+              ...extendedMarkdownRemarkHandlers,
               break: tableCellBreakRemarkHandler,
               text: extendedMarkdownTextRemarkHandler,
             },
@@ -948,8 +1007,24 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
             });
         })
         .use(commonmark)
-        .use(gfm)
+        .use(GFM_WITHOUT_SINGLE_TILDE)
+        .use(highlightSchema)
+        .use(superscriptSchema)
+        .use(subscriptSchema)
+        .use(mathInlineSchema)
+        .use(mathBlockSchema)
+        .use(tocBlockSchema)
+        .use(detailsSummarySchema)
+        .use(detailsContainerSchema)
+        .use(remarkMathPlugin)
         .use($remark('tableCellBr', () => remarkTableCellBr))
+        .use(remarkWysiwygExtendedPlugin)
+        .use(strikethroughDoubleTildeInputRule)
+        .use(highlightInputRule)
+        .use(superscriptInputRule)
+        .use(subscriptInputRule)
+        .use(mathInlineInputRule)
+        .use(mathBlockInputRule)
         .use(history)
         .use(listener)
         .use(cursor)
@@ -961,6 +1036,11 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .use(exitEmptyContainerPlugin)
         .use(searchHighlightPlugin)
         .use(mermaidBlockViewPlugin)
+        .use(mathInlineViewPlugin)
+        .use(mathBlockViewPlugin)
+        .use(tocBlockPlugins)
+        .use(detailsContainerPlugins)
+        .use(githubAlertDecorationPlugin)
         .create()
         .then((editor) => {
           if (disposed) {

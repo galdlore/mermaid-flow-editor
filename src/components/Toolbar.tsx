@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   Bold,
+  BoxSelect,
   CheckSquare,
   ChevronDown,
   CloudDownload,
@@ -99,6 +100,8 @@ export interface ToolbarProps {
   onToggleOutline?: () => void;
   findReplaceOpen?: boolean;
   onToggleFindReplace?: () => void;
+  rectSelectionMode?: boolean;
+  onToggleRectSelection?: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
   onHeading: (level: HeadingLevel) => void;
@@ -148,6 +151,8 @@ const Toolbar = memo(function Toolbar({
   onToggleOutline,
   findReplaceOpen = false,
   onToggleFindReplace,
+  rectSelectionMode = false,
+  onToggleRectSelection,
   onOpenSettings,
   onOpenHelp,
   onHeading,
@@ -1145,6 +1150,18 @@ const Toolbar = memo(function Toolbar({
             aria-pressed={findReplaceOpen}
           >
             <Search size={15} />
+          </button>
+        )}
+        {onToggleRectSelection && (
+          <button
+            type="button"
+            className={`toolbar-icon-pill-btn ${rectSelectionMode ? 'is-active' : ''}`}
+            onClick={onToggleRectSelection}
+            title={t.toolbar.rectSelectTitle}
+            aria-label={t.toolbar.rectSelectTitle}
+            aria-pressed={rectSelectionMode}
+          >
+            <BoxSelect size={15} />
           </button>
         )}
         <button

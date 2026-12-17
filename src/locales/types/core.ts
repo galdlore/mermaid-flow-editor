@@ -181,6 +181,7 @@ export interface CoreTranslationCatalog {
     editorModeWysiwygLabel: string;
     editorModeSplitLabel: string;
     editorModeToggleTitle: string;
+    rectSelectTitle: string;
     unsavedBadge: string;
     langButtonLabel: string;
     langButtonTitle: string;
@@ -198,6 +199,14 @@ export interface CoreTranslationCatalog {
     splitTableAddRowLabel: string;
     splitTableAddColLabel: string;
     splitTableFormatLabel: string;
+    rectSelectLabel: string;
+    rectSelectToggleTitle: string;
+    rectCopyBtnLabel: string;
+    rectCopyBtnTitle: string;
+    rectSizeBadge: (rows: number, cols: number) => string;
+    rectCopiedStatus: (rows: number) => string;
+    rectCutStatus: (rows: number) => string;
+    rectModeEnabledStatus: string;
     editorPlaceholder: string;
     previewPaneHeader: string;
     scrollSyncLabel: string;
@@ -279,6 +288,13 @@ export interface CoreTranslationCatalog {
     blockActionMoveDown: string;
     blockActionDuplicate: string;
     blockActionDelete: string;
+    mathEditTitle: string;
+    mathDoneLabel: string;
+    mathCancelLabel: string;
+    mathPlaceholder: string;
+    tocTitleLabel: string;
+    tocEmptyLabel: string;
+    detailsToggleAria: string;
   };
   modal: {
     ariaLabel: string;
@@ -454,6 +470,10 @@ export interface CoreTranslationCatalog {
     caseSensitiveTitle: string;
     wholeWordTitle: string;
     regexTitle: string;
+    escapeModeLabel: string;
+    escapeModeTitle: string;
+    insertTabTitle: string;
+    insertNewlineTitle: string;
     multilineLabel: string;
     multilineTitle: string;
     dotAllLabel: string;

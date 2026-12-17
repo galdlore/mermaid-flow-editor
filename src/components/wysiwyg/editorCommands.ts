@@ -9,7 +9,6 @@ import {
   hardbreakSchema,
   headingSchema,
   hrSchema,
-  htmlSchema,
   imageSchema,
   insertImageCommand,
   linkSchema,
@@ -29,7 +28,7 @@ import {
   insertTableCommand,
   toggleStrikethroughCommand,
 } from '@milkdown/kit/preset/gfm';
-import { lift, setBlockType, splitBlock, wrapIn } from '@milkdown/kit/prose/commands';
+import { lift, setBlockType, splitBlock, toggleMark, wrapIn } from '@milkdown/kit/prose/commands';
 import { Fragment, type Node as ProseNode, type NodeType } from '@milkdown/kit/prose/model';
 import { liftListItem } from '@milkdown/kit/prose/schema-list';
 import { type EditorState, TextSelection } from '@milkdown/kit/prose/state';
@@ -40,6 +39,16 @@ import { normalizeCodeLanguage, type HeadingLevel } from '../../utils/codeLangua
 import type { ExtendedMarkdownInsertKind } from '../../utils/markdownOutline';
 import { sanitizeFootnoteLabel } from '../../utils/markdownFootnotes';
 import type { SearchOptions } from '../../utils/searchReplace';
+import {
+  detailsContainerSchema,
+  detailsSummarySchema,
+  highlightSchema,
+  mathBlockSchema,
+  mathInlineSchema,
+  subscriptSchema,
+  superscriptSchema,
+  tocBlockSchema,
+} from './extendedMarkdown';
 import {
   jumpWysiwygSearchMatch,
   replaceActiveWysiwygMatch,
@@ -77,6 +86,8 @@ const CONTAINER_BOUNDARY_NAMES = new Set([
   'table_cell',
   'table_header',
   'footnote_definition',
+  'details_container',
+  'details_summary',
 ]);
 
 function findEnclosingListContext(
@@ -724,6 +735,49 @@ export function createWysiwygImperativeHandle({
       });
     },
 
+    applyExtendedInline(
+      kind: 'inlineMath' | 'highlight' | 'superscript' | 'subscript',
+      placeholder: string
+    ) {
+      runWithFocus((editor) => {
+        editor.action((ctx) => {
+          const view = ctx.get(editorViewCtx);
+          const { from, to } = view.state.selection;
+
+          if (kind === 'inlineMath') {
+            const selected =
+              from !== to ? view.state.doc.textBetween(from, to, ' ').trim() : '';
+            const formula = selected || placeholder;
+            const mathNode = mathInlineSchema.type(ctx).create({ value: formula });
+            const tr = view.state.tr.replaceSelectionWith(mathNode, false);
+            const afterPos = Math.min(from + mathNode.nodeSize, tr.doc.content.size);
+            tr.setSelection(TextSelection.near(tr.doc.resolve(afterPos)));
+            view.dispatch(tr.scrollIntoView());
+            return;
+          }
+
+          const markType =
+            kind === 'highlight'
+              ? highlightSchema.type(ctx)
+              : kind === 'superscript'
+                ? superscriptSchema.type(ctx)
+                : subscriptSchema.type(ctx);
+
+          if (from !== to) {
+            toggleMark(markType)(view.state, view.dispatch);
+            return;
+          }
+
+          const text = placeholder || kind;
+          const textNode = view.state.schema.text(text, [markType.create()]);
+          let tr = view.state.tr.replaceSelectionWith(textNode, false);
+          const insertedEnd = Math.min(from + text.length, tr.doc.content.size);
+          tr = tr.setSelection(TextSelection.create(tr.doc, from, insertedEnd));
+          view.dispatch(tr.scrollIntoView());
+        });
+      });
+    },
+
     insertExtendedBlock(
       kind: ExtendedMarkdownInsertKind,
       alertPlaceholder: string,
@@ -744,7 +798,6 @@ export function createWysiwygImperativeHandle({
           const schema = state.schema;
           const paragraphType = paragraphSchema.type(ctx);
           const blockquoteType = blockquoteSchema.type(ctx);
-          const htmlType = htmlSchema.type(ctx);
 
           let insertedNodes: ProseNode[] = [];
           const alertType = alertTypeMap[kind];
@@ -757,14 +810,23 @@ export function createWysiwygImperativeHandle({
             ];
           } else if (kind === 'details') {
             insertedNodes = [
-              htmlType.create({ value: `<details>\n<summary>${detailsSummary}</summary>` }),
-              paragraphType.create(null, schema.text(detailsBody)),
-              htmlType.create({ value: '</details>' }),
+              detailsContainerSchema.type(ctx).create({ open: false }, [
+                detailsSummarySchema
+                  .type(ctx)
+                  .create(null, detailsSummary ? schema.text(detailsSummary) : undefined),
+                paragraphType.create(
+                  null,
+                  detailsBody ? schema.text(detailsBody) : undefined
+                ),
+              ]),
             ];
           } else if (kind === 'blockMath') {
-            insertedNodes = [paragraphType.create(null, schema.text('$$\nE = mc^2\n$$'))];
+            insertedNodes = [
+              mathBlockSchema.type(ctx).create({ value: 'E = mc^2' }),
+              paragraphType.create(),
+            ];
           } else if (kind === 'toc') {
-            insertedNodes = [paragraphType.create(null, schema.text('[TOC]'))];
+            insertedNodes = [tocBlockSchema.type(ctx).create(), paragraphType.create()];
           }
 
           if (insertedNodes.length === 0) {

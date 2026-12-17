@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
 func TestConsumePendingAndOpenRelativeAndSaveFile(t *testing.T) {
@@ -75,6 +77,40 @@ func TestConsumePendingAndOpenRelativeAndSaveFile(t *testing.T) {
 	afterReset := app.OpenRelativeFile(mainPath, "./sub/linked.md")
 	if afterReset.Ok || afterReset.ErrorCode != "unauthorized" {
 		t.Fatalf("expected unauthorized after ResetFileSession, got %+v", afterReset)
+	}
+}
+
+func TestOnSecondInstanceLaunchQueuesSingleArgFile(t *testing.T) {
+	dir := t.TempDir()
+	secondPath := filepath.Join(dir, "second.md")
+	relativePath := filepath.Join(dir, "relative.md")
+
+	if err := os.WriteFile(secondPath, []byte("# Second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(relativePath, []byte("# Relative"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp(nil)
+	app.onSecondInstanceLaunch(options.SecondInstanceData{
+		Args:             []string{secondPath},
+		WorkingDirectory: dir,
+	})
+	app.onSecondInstanceLaunch(options.SecondInstanceData{
+		Args:             []string{"relative.md"},
+		WorkingDirectory: dir,
+	})
+
+	pending := app.ConsumePendingExternalFiles()
+	if len(pending) != 2 {
+		t.Fatalf("expected 2 pending external files, got %d (%+v)", len(pending), pending)
+	}
+	if !pending[0].Ok || pending[0].FilePath != NormalizeAuthorizedPath(secondPath) || pending[0].Content != "# Second" {
+		t.Fatalf("unexpected first payload: %+v", pending[0])
+	}
+	if !pending[1].Ok || pending[1].FilePath != NormalizeAuthorizedPath(relativePath) || pending[1].Content != "# Relative" {
+		t.Fatalf("unexpected second payload: %+v", pending[1])
 	}
 }
 

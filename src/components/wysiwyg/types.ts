@@ -27,6 +27,10 @@ export interface WysiwygEditorHandle {
   insertTable: (rows: number, cols: number) => void;
   insertMermaidBlock: (code: string) => void;
   insertText: (text: string) => void;
+  applyExtendedInline: (
+    kind: 'inlineMath' | 'highlight' | 'superscript' | 'subscript',
+    placeholder: string
+  ) => void;
   insertExtendedBlock: (
     kind: ExtendedMarkdownInsertKind,
     alertPlaceholder: string,
@@ -82,6 +86,13 @@ export interface WysiwygEditorStrings {
   copyCodeLabel: string;
   copiedCodeLabel: string;
   copyCodeAria: string;
+  mathEditTitle: string;
+  mathDoneLabel: string;
+  mathCancelLabel: string;
+  mathPlaceholder: string;
+  tocTitleLabel: string;
+  tocEmptyLabel: string;
+  detailsToggleAria: string;
 }
 
 export type WysiwygBlockAction = 'moveUp' | 'moveDown' | 'duplicate' | 'delete';

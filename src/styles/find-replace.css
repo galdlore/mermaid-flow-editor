@@ -114,6 +114,34 @@
   color: var(--accent-color);
 }
 
+.find-opt-mono {
+  font-family: "Consolas", "Cascadia Mono", monospace;
+  font-size: 11px;
+  letter-spacing: -0.02em;
+}
+
+.find-escape-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: "Consolas", "Cascadia Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.find-escape-chip:hover {
+  background-color: var(--accent-soft);
+  border-color: #93c5fd;
+  color: var(--accent-color);
+}
+
 .find-match-count {
   min-width: 70px;
   padding: 0 6px;

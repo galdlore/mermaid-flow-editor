@@ -167,14 +167,16 @@ func (a *App) beforeClose(ctx context.Context) bool {
 }
 
 func (a *App) onSecondInstanceLaunch(data options.SecondInstanceData) {
-	filePaths := ExtractMarkdownFilePathsFromArgv(data.Args, data.WorkingDirectory)
+	filePaths := ExtractMarkdownFilePathsFromArgs(data.Args, data.WorkingDirectory)
 	a.mu.Lock()
 	ctx := a.ctx
 	a.mu.Unlock()
 
 	if ctx != nil {
-		wailsRuntime.WindowUnminimise(ctx)
-		wailsRuntime.Show(ctx)
+		if wailsRuntime.WindowIsMinimised(ctx) {
+			wailsRuntime.WindowUnminimise(ctx)
+		}
+		wailsRuntime.WindowShow(ctx)
 	}
 	a.dispatchExternalFilePaths(filePaths)
 }

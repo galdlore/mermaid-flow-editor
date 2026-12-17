@@ -73,4 +73,60 @@ describe('FindReplaceBar', () => {
     fireEvent.keyDown(findInput, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('toggles escape mode and quick-inserts \\t and \\n into Find and Replace inputs', () => {
+    const onChangeQuery = vi.fn();
+    const onChangeReplacement = vi.fn();
+    const onChangeOptions = vi.fn();
+
+    render(
+      <I18nProvider>
+        <FindReplaceBar
+          isOpen
+          replaceExpanded
+          focusTrigger={1}
+          query="a"
+          replacement="b"
+          options={DEFAULT_SEARCH_OPTIONS}
+          matchCount={1}
+          activeIndex={0}
+          truncated={false}
+          editorMode="split"
+          onToggleReplaceExpanded={vi.fn()}
+          onChangeQuery={onChangeQuery}
+          onChangeReplacement={onChangeReplacement}
+          onChangeOptions={onChangeOptions}
+          onPrev={vi.fn()}
+          onNext={vi.fn()}
+          onReplace={vi.fn()}
+          onReplaceAll={vi.fn()}
+          onOpenRegexAssistant={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const escapeToggle = screen.getByRole('button', {
+      name: 'エスケープ文字を解釈 (\\t: タブ, \\n: 改行)',
+    });
+    expect(escapeToggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(escapeToggle);
+    expect(onChangeOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ useEscape: true, useRegex: false })
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '検索する文字列や正規表現を入力... タブ文字 (\\t) を挿入',
+      })
+    );
+    expect(onChangeQuery).toHaveBeenCalledWith('a\\t');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '置換後の文字列（\\t・\\n や正規表現 $1 可） 改行文字 (\\n) を挿入',
+      })
+    );
+    expect(onChangeReplacement).toHaveBeenCalledWith('b\\n');
+  });
 });

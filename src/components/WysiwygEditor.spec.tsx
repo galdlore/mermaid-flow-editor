@@ -34,6 +34,18 @@ import WysiwygEditor, {
   type WysiwygEditorHandle,
 } from './WysiwygEditor';
 import {
+  highlightInputRule,
+  highlightSchema,
+  mathInlineInputRule,
+  mathInlineSchema,
+  strikethroughDoubleTildeInputRule,
+  subscriptInputRule,
+  subscriptSchema,
+  superscriptInputRule,
+  superscriptSchema,
+} from './wysiwyg/extendedMarkdown';
+import { strikethroughInputRule } from '@milkdown/kit/preset/gfm';
+import {
   extractPasteableUrl,
   validateLinkHrefInput,
 } from './wysiwyg/linkUtils';
@@ -1064,6 +1076,18 @@ describe('WysiwygEditor inline link popover and shortcuts', () => {
       expect(lastMd).toContain('NO.10 と NO.20');
       expect(lastMd).toContain('item-99');
     });
+
+    // エスケープモードで \n 置換すると改行 (hardbreak) が挿入される
+    editorHandleRef.current?.syncSearch(
+      'NO.10',
+      { ...DEFAULT_SEARCH_OPTIONS, useEscape: true },
+      0
+    );
+    const escReplaced = editorHandleRef.current?.replaceSearchMatch('A\\nB');
+    expect(escReplaced).toBe(true);
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror p br')).not.toBeNull();
+    });
   });
 
   it('supports H5, inline code, image, code block language selector, and footnotes in WYSIWYG mode', async () => {
@@ -1147,7 +1171,15 @@ describe('WysiwygEditor inline link popover and shortcuts', () => {
 
     await waitFor(() => {
       expect(container.querySelector('.ProseMirror del')?.textContent).toBe('strike');
-      expect(container.querySelector('.ProseMirror')?.textContent).toContain('H~2~O');
+      expect(
+        container.querySelector('.ProseMirror sub.markdown-subscript')?.textContent
+      ).toBe('2');
+      expect(
+        container.querySelector('.ProseMirror nav[data-type="toc_block"]')
+      ).not.toBeNull();
+      expect(
+        container.querySelector('.ProseMirror blockquote.markdown-alert-note')
+      ).not.toBeNull();
     });
 
     editorHandleRef.current?.insertExtendedBlock('alertTip', 'ヒント文', '詳細', '中身');
@@ -1162,6 +1194,301 @@ describe('WysiwygEditor inline link popover and shortcuts', () => {
       expect(lastMd).not.toContain('H\\~2\\~O');
       expect(lastMd).toContain('> [!TIP]');
       expect(lastMd).toContain('> ヒント文');
+    });
+  });
+
+  it('renders and edits inline math and block math with KaTeX in WYSIWYG mode instead of plain text', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value="本文 "
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+
+    // インライン数式を挿入すると生の $...$ テキストではなく KaTeX ノードとして描画される
+    editorHandleRef.current?.applyExtendedInline('inlineMath', 'E = mc^2');
+    const inlineMathEl = await waitFor(() => {
+      const el = container.querySelector(
+        '.ProseMirror span[data-type="math_inline"]'
+      ) as HTMLElement | null;
+      expect(el).not.toBeNull();
+      expect(el?.querySelector('.katex')).not.toBeNull();
+      return el!;
+    });
+    expect(container.querySelector('.ProseMirror')?.textContent).not.toContain('$E = mc^2$');
+    expect(onChange.mock.calls.at(-1)?.[0]).toContain('$E = mc^2$');
+
+    // クリックすると編集入力欄が開き、Enter で更新される
+    fireEvent.click(inlineMathEl);
+    const inlineInput = (await waitFor(() => {
+      const el = container.querySelector(
+        '.wysiwyg-math-inline-input'
+      ) as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    }));
+    fireEvent.change(inlineInput, { target: { value: 'a^2 + b^2 = c^2' } });
+    fireEvent.keyDown(inlineInput, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(container.querySelector('.wysiwyg-math-inline-input')).toBeNull();
+      const updatedNode = container.querySelector(
+        '.ProseMirror span[data-type="math_inline"]'
+      ) as HTMLElement | null;
+      expect(updatedNode?.dataset.value).toBe('a^2 + b^2 = c^2');
+      expect(onChange.mock.calls.at(-1)?.[0]).toContain('$a^2 + b^2 = c^2$');
+    });
+
+    // ブロック数式も KaTeX display として描画・編集・保存される
+    editorHandleRef.current?.insertExtendedBlock('blockMath', 'alert', 'summary', 'body');
+    const blockMathEl = await waitFor(() => {
+      const el = container.querySelector(
+        '.ProseMirror div[data-type="math_block"]'
+      ) as HTMLElement | null;
+      expect(el).not.toBeNull();
+      expect(el?.querySelector('.katex-display')).not.toBeNull();
+      return el!;
+    });
+    expect(onChange.mock.calls.at(-1)?.[0]).toContain('$$\nE = mc^2\n$$');
+
+    fireEvent.click(blockMathEl);
+    const blockTextarea = await waitFor(() => {
+      const el = container.querySelector(
+        '.wysiwyg-math-block-textarea'
+      ) as HTMLTextAreaElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.change(blockTextarea, { target: { value: '\\sum_{i=1}^n i' } });
+    fireEvent.click(screen.getByRole('button', { name: jaCatalog.editor.mathDoneLabel }));
+
+    await waitFor(() => {
+      expect(container.querySelector('.wysiwyg-math-block-textarea')).toBeNull();
+      expect(onChange.mock.calls.at(-1)?.[0]).toContain('$$\n\\sum_{i=1}^n i\n$$');
+    });
+  });
+
+  it('renders and inserts highlight, superscript, and subscript without breaking strikethrough or footnotes', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+    const initial =
+      '先頭 ==既存ハイライト== と x^2^ と H~2~O と ~~打消し~~ と 脚注[^1]\n\n[^1]: 補足\n';
+
+    const { container, unmount } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value={initial}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror mark.markdown-highlight')?.textContent).toBe(
+        '既存ハイライト'
+      );
+      expect(container.querySelector('.ProseMirror sup.markdown-superscript')?.textContent).toBe(
+        '2'
+      );
+      expect(container.querySelector('.ProseMirror sub.markdown-subscript')?.textContent).toBe(
+        '2'
+      );
+      expect(container.querySelector('.ProseMirror del')?.textContent).toBe('打消し');
+      expect(
+        container.querySelector('.ProseMirror sup[data-type="footnote_reference"]')
+      ).not.toBeNull();
+    });
+
+    editorHandleRef.current?.applyExtendedInline('highlight', '重要語');
+    await waitFor(() => {
+      const marks = Array.from(
+        container.querySelectorAll('.ProseMirror mark.markdown-highlight')
+      ).map((el) => el.textContent);
+      expect(marks).toContain('重要語');
+      expect(onChange.mock.calls.at(-1)?.[0]).toContain('==重要語==');
+    });
+    unmount();
+
+    const supOnChange = vi.fn();
+    const supRef = createRef<WysiwygEditorHandle>();
+    const supRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={supRef}
+          value="x"
+          onChange={supOnChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+    await waitFor(() => {
+      expect(supRender.container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+    supRef.current?.applyExtendedInline('superscript', '3');
+    await waitFor(() => {
+      expect(supOnChange.mock.calls.at(-1)?.[0]).toContain('^3^');
+    });
+    supRender.unmount();
+
+    const subOnChange = vi.fn();
+    const subRef = createRef<WysiwygEditorHandle>();
+    const subRender = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={subRef}
+          value="H"
+          onChange={subOnChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+    await waitFor(() => {
+      expect(subRender.container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+    subRef.current?.applyExtendedInline('subscript', '4');
+    await waitFor(() => {
+      expect(subOnChange.mock.calls.at(-1)?.[0]).toContain('~4~');
+    });
+    subRender.unmount();
+  });
+
+  it('renders collapsible details, live TOC, and math input rules in WYSIWYG mode', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+    const initial = [
+      '# 第1章',
+      '',
+      '## 第2節',
+      '',
+      '<details>',
+      '<summary>折りたたみの見出し</summary>',
+      '',
+      '詳細の中身',
+      '',
+      '</details>',
+      '',
+    ].join('\n');
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value={initial}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const detailsEl = await waitFor(() => {
+      const el = container.querySelector(
+        '.ProseMirror div[data-type="details_container"]'
+      ) as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(detailsEl.dataset.expanded).toBe('false');
+    expect(
+      detailsEl.querySelector('div[data-type="details_summary"]')?.textContent
+    ).toBe('折りたたみの見出し');
+
+    const toggleBtn = detailsEl.querySelector(
+      '.wysiwyg-details-toggle'
+    ) as HTMLButtonElement;
+    fireEvent.click(toggleBtn);
+    expect(detailsEl.dataset.expanded).toBe('true');
+
+    // [TOC] ブロックを挿入すると見出し一覧が表示される
+    editorHandleRef.current?.insertExtendedBlock('toc', 'alert', 'summary', 'body');
+    await waitFor(() => {
+      const tocEl = container.querySelector('.ProseMirror nav[data-type="toc_block"]');
+      expect(tocEl).not.toBeNull();
+      const links = Array.from(tocEl!.querySelectorAll('.wysiwyg-toc-link')).map(
+        (el) => el.textContent
+      );
+      expect(links).toEqual(['第1章', '第2節']);
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('[TOC]');
+      expect(lastMd).toContain('<details>');
+      expect(lastMd).toContain('<summary>折りたたみの見出し</summary>');
+      expect(lastMd).toContain('</details>');
+    });
+
+    // 新しい折りたたみブロックを挿入すると自動展開され、編集内容が保持される
+    editorHandleRef.current?.insertExtendedBlock('details', 'alert', '新規要約', '新規本文');
+    await waitFor(() => {
+      const allDetails = container.querySelectorAll(
+        '.ProseMirror div[data-type="details_container"]'
+      );
+      expect(allDetails.length).toBe(2);
+      expect((allDetails[1] as HTMLElement).dataset.expanded).toBe('true');
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('<summary>新規要約</summary>');
+      expect(lastMd).toContain('新規本文');
+    });
+
+    // インライン数式と拡張装飾の InputRule が段落内で機能し、コードブロック内では数式変換されない
+    const ruleMount = document.createElement('div');
+    document.body.appendChild(ruleMount);
+    const ruleEditor = await Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, ruleMount);
+        ctx.set(defaultValueCtx, '```\nplain\n```\n\npar');
+      })
+      .use(commonmark)
+      .use(gfm.filter((plugin) => plugin !== strikethroughInputRule))
+      .use(highlightSchema)
+      .use(superscriptSchema)
+      .use(subscriptSchema)
+      .use(mathInlineSchema)
+      .use(strikethroughDoubleTildeInputRule)
+      .use(highlightInputRule)
+      .use(superscriptInputRule)
+      .use(subscriptInputRule)
+      .use(mathInlineInputRule)
+      .create();
+    activeEditors.push(ruleEditor);
+
+    ruleEditor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      setCursorAtText(view, 'plain', 'end');
+      typeTextWithInputRules(view, ' $x+1$');
+      expect(view.state.doc.child(0).textContent).toBe('plain $x+1$');
+
+      setCursorAtText(view, 'par', 'end');
+      typeTextWithInputRules(view, ' $x+1$ H~2~O ==mark==');
+      const para = view.state.doc.child(1);
+      let hasMathNode = false;
+      let hasSubMark = false;
+      let hasHighlightMark = false;
+      para.descendants((node) => {
+        if (node.type.name === 'math_inline' && node.attrs.value === 'x+1') {
+          hasMathNode = true;
+        }
+        if (node.marks.some((m) => m.type.name === 'subscript')) {
+          hasSubMark = true;
+        }
+        if (node.marks.some((m) => m.type.name === 'highlight')) {
+          hasHighlightMark = true;
+        }
+      });
+      expect(hasMathNode).toBe(true);
+      expect(hasSubMark).toBe(true);
+      expect(hasHighlightMark).toBe(true);
     });
   });
 });

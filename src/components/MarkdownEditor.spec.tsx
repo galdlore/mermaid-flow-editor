@@ -605,4 +605,83 @@ describe('MarkdownEditor split mode scroll synchronization', () => {
 
     vi.restoreAllMocks();
   });
+
+  it('supports rectangular selection mode copy, delete, and \\t -> \\n escape replace in split mode', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    function RectAndEscapeHarness() {
+      const [value, setValue] = useState('A1\tB1\nA2\tB2\nA3\tB3');
+      const [query, setQuery] = useState('\\t');
+      const [replaceText, setReplaceText] = useState('\\n');
+      const [options, setOptions] = useState<SearchOptions>({
+        ...DEFAULT_SEARCH_OPTIONS,
+        useEscape: true,
+      });
+
+      return (
+        <I18nProvider>
+          <MarkdownEditor
+            value={value}
+            onChange={setValue}
+            onEditMermaid={vi.fn()}
+            editorMode="split"
+            onChangeEditorMode={vi.fn()}
+            tabSize={2}
+            findReplaceOpen
+            replaceExpanded
+            searchQuery={query}
+            replaceText={replaceText}
+            searchOptions={options}
+            onChangeSearchQuery={setQuery}
+            onChangeReplaceText={setReplaceText}
+            onChangeSearchOptions={setOptions}
+          />
+        </I18nProvider>
+      );
+    }
+
+    render(<RectAndEscapeHarness />);
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    const rectBtn = screen.getByRole('button', { name: '矩形選択' });
+    fireEvent.click(rectBtn);
+    expect(rectBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // 先頭から Shift+ArrowDown×2, Shift+ArrowRight×2 で各行先頭2文字 ("A1", "A2", "A3") を矩形選択
+    textarea.setSelectionRange(0, 0);
+    fireEvent.keyDown(textarea, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(textarea, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(textarea, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(textarea, { key: 'ArrowRight', shiftKey: true });
+
+    expect(screen.getByText('3行 × 2桁')).toBeInTheDocument();
+    expect(document.querySelectorAll('mark.rect-line-selected').length).toBe(3);
+
+    fireEvent.keyDown(textarea, { key: 'c', ctrlKey: true });
+    expect(writeText).toHaveBeenCalledWith('A1\nA2\nA3');
+
+    writeText.mockClear();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '矩形選択した範囲をクリップボードへコピー (Ctrl+C)',
+      })
+    );
+    expect(writeText).toHaveBeenCalledWith('A1\nA2\nA3');
+
+    // Delete キーで矩形選択範囲を削除すると各行から先頭2文字が消える
+    fireEvent.keyDown(textarea, { key: 'Delete' });
+    expect(textarea.value).toBe('\tB1\n\tB2\n\tB3');
+
+    // エスケープ検索置換で \t を \n に置換
+    expect(screen.getByText('1 / 3 件')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'すべて置換' }));
+    expect(textarea.value).toBe('\nB1\n\nB2\n\nB3');
+  });
 });

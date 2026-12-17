@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SEARCH_OPTIONS,
+  expandEscapeSequences,
   expandRegexReplacement,
   findTextMatches,
   replaceAllMatches,
@@ -89,5 +90,41 @@ describe('searchReplace', () => {
     );
     expect(replacedAll.count).toBe(2);
     expect(replacedAll.nextText).toBe('Docs (./docs.md) and API (./api.md)');
+  });
+
+  it('searches and replaces tabs (\\t) and newlines (\\n) in escape mode while keeping regex metacharacters literal', () => {
+    expect(expandEscapeSequences('a\\tb\\nc\\\\d\\x')).toBe('a\tb\nc\\d\\x');
+
+    const tsv = 'col1\tcol2\nrow1\trow2';
+    const foundTab = findTextMatches(tsv, '\\t', {
+      ...DEFAULT_SEARCH_OPTIONS,
+      useEscape: true,
+    });
+    expect(foundTab.valid).toBe(true);
+    expect(foundTab.matches.map((m) => m.start)).toEqual([4, 14]);
+
+    const replacedTabToNewline = replaceAllMatches(tsv, '\\t', '\\n', {
+      ...DEFAULT_SEARCH_OPTIONS,
+      useEscape: true,
+    });
+    expect(replacedTabToNewline.count).toBe(2);
+    expect(replacedTabToNewline.nextText).toBe('col1\ncol2\nrow1\nrow2');
+
+    // エスケープモードでは . や $1 は正規表現として解釈されず文字通り扱われる
+    const literalDot = replaceAllMatches('a.b\tc.d', '.b\\t', '$1\\n', {
+      ...DEFAULT_SEARCH_OPTIONS,
+      useEscape: true,
+    });
+    expect(literalDot.count).toBe(1);
+    expect(literalDot.nextText).toBe('a$1\nc.d');
+
+    const singleWithEscape = replaceSingleMatch(
+      'foo\tbar',
+      { start: 3, end: 4, text: '\t', groups: [], namedGroups: {} },
+      '\\n',
+      false,
+      true
+    );
+    expect(singleWithEscape.nextText).toBe('foo\nbar');
   });
 });
