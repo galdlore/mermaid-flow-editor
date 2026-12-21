@@ -221,6 +221,7 @@ export interface CoreTranslationCatalog {
     tableDeleteRow: string;
     tableDeleteCol: string;
     tableInsertLineBreak: string;
+    tableInsertParagraphAfterBtn: string;
     wysiwygTableShortcutHint: string;
     tableRowHandleTitle: string;
     tableColHandleTitle: string;

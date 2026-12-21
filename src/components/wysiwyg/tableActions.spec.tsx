@@ -10,10 +10,11 @@ import {
   serializerCtx,
 } from '@milkdown/kit/core';
 import { commonmark } from '@milkdown/kit/preset/commonmark';
-import { gfm } from '@milkdown/kit/preset/gfm';
+import { gfm, tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { history } from '@milkdown/kit/plugin/history';
 import { listener } from '@milkdown/kit/plugin/listener';
 import { TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $remark } from '@milkdown/kit/utils';
 import { I18nProvider } from '../../i18n';
@@ -33,10 +34,12 @@ import {
   deleteTableColumnAt,
   deleteTableRowAt,
   duplicateTableRowAt,
+  insertCellHardBreak,
   insertParagraphAfterTableAt,
   insertTableColumnAt,
   insertTableRowAt,
   resolveTableContextAtSelection,
+  serializeTableCellContentPreservingBreaks,
   setTableColumnAlignmentAt,
 } from './tableActions';
 
@@ -84,6 +87,30 @@ async function createTableTestEditor(markdown: string): Promise<Editor> {
     .config((ctx) => {
       ctx.set(rootCtx, mountEl);
       ctx.set(defaultValueCtx, markdown);
+      ctx.update(tableCellSchema.key, (prev) => (innerCtx) => {
+        const base = prev(innerCtx);
+        return {
+          ...base,
+          toMarkdown: {
+            match: (node) => node.type.name === 'table_cell',
+            runner: (state, node) => {
+              serializeTableCellContentPreservingBreaks(state, node);
+            },
+          },
+        };
+      });
+      ctx.update(tableHeaderSchema.key, (prev) => (innerCtx) => {
+        const base = prev(innerCtx);
+        return {
+          ...base,
+          toMarkdown: {
+            match: (node) => node.type.name === 'table_header',
+            runner: (state, node) => {
+              serializeTableCellContentPreservingBreaks(state, node);
+            },
+          },
+        };
+      });
       ctx.update(remarkStringifyOptionsCtx, (prev) => ({
         ...prev,
         handlers: {
@@ -200,75 +227,82 @@ describe('tableActions Excel-style keyboard navigation and line breaks', () => {
     });
   });
 
-  it('navigates vertically with Enter / Shift+Enter and adds a new row in the same column at the bottom row', async () => {
-    const editor = await createTableTestEditor('| H1 | H2 |\n| - | - |\n| A1 | A2 |');
+  it('moves to first column of next row on Enter and adds a new row at column 0 from the bottom row', async () => {
+    const editor = await createTableTestEditor('| H1 | H2 | H3 |\n| - | - | - |\n| A1 | A2 | A3 |');
 
     editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       setCursorAtText(view, 'H2');
 
-      // Top row Shift+Enter stays in (0,1) and does not insert hardbreak
-      expect(dispatchKey(view, 'Enter', { shiftKey: true })).toBe(true);
-      expect(resolveTableContextAtSelection(view.state)).toMatchObject({
-        rowIndex: 0,
-        colIndex: 1,
-      });
-      expect(view.state.doc.toString()).not.toContain('hardbreak');
-
-      // Enter: (0,1) -> (1,1) -> new row (2,1)
+      // Enter from (0,1) -> next row, first column (1,0)
       expect(dispatchKey(view, 'Enter')).toBe(true);
       expect(resolveTableContextAtSelection(view.state)).toMatchObject({
         rowIndex: 1,
-        colIndex: 1,
+        colIndex: 0,
       });
 
+      // Move to (1,1) and press Enter on the bottom row -> new row, first column (2,0)
+      setCursorAtText(view, 'A2');
       expect(dispatchKey(view, 'Enter')).toBe(true);
       expect(resolveTableContextAtSelection(view.state)).toMatchObject({
         rowIndex: 2,
-        colIndex: 1,
+        colIndex: 0,
         rowCount: 3,
-      });
-
-      // Shift+Enter: (2,1) -> (1,1)
-      expect(dispatchKey(view, 'Enter', { shiftKey: true })).toBe(true);
-      expect(resolveTableContextAtSelection(view.state)).toMatchObject({
-        rowIndex: 1,
-        colIndex: 1,
       });
     });
   });
 
-  it('inserts cell line breaks on Ctrl+Enter and Alt+Enter, serializes as <br>, and round-trips cleanly', async () => {
+  it('inserts cell line breaks on Shift+Enter, Ctrl+Enter, and Alt+Enter, preserves trailing <br>, and supports CellSelection', async () => {
     const editor = await createTableTestEditor('| H1 | H2 |\n| - | - |\n| line1 | R1C2 |');
     let savedMarkdown = '';
 
     editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
-      setCursorAtText(view, 'line1', 'end');
+      // Header row trailing Shift+Enter
+      setCursorAtText(view, 'H1', 'end');
+      expect(dispatchKey(view, 'Enter', { shiftKey: true })).toBe(true);
 
+      setCursorAtText(view, 'line1', 'end');
       expect(dispatchKey(view, 'Enter', { ctrlKey: true })).toBe(true);
       view.dispatch(view.state.tr.insertText('line2'));
 
-      // Consecutive Alt+Enter must not split paragraph or break schema
-      expect(dispatchKey(view, 'Enter', { altKey: true })).toBe(true);
-      expect(dispatchKey(view, 'Enter', { altKey: true })).toBe(true);
+      // Shift+Enter inserts <br> instead of navigating away
+      expect(dispatchKey(view, 'Enter', { shiftKey: true })).toBe(true);
       view.dispatch(view.state.tr.insertText('line3'));
+
+      // Consecutive Alt+Enter at cell end must remain in Markdown after serialization
+      expect(dispatchKey(view, 'Enter', { altKey: true })).toBe(true);
+      expect(dispatchKey(view, 'Enter', { altKey: true })).toBe(true);
 
       savedMarkdown = ctx.get(serializerCtx)(view.state.doc);
     });
 
-    expect(savedMarkdown).toContain('line1<br>line2<br><br>line3');
+    expect(savedMarkdown).toContain('H1<br>');
+    expect(savedMarkdown).toContain('line1<br>line2<br>line3<br><br>');
 
     const reloaded = await createTableTestEditor(savedMarkdown);
     reloaded.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       expect(view.state.doc.toString()).toContain('hardbreak');
       const roundTripped = ctx.get(serializerCtx)(view.state.doc);
-      expect(roundTripped).toContain('line1<br>line2<br><br>line3');
+      expect(roundTripped).toContain('H1<br>');
+      expect(roundTripped).toContain('line1<br>line2<br>line3<br><br>');
+
+      // CellSelection should still allow insertCellHardBreak
+      setCursorAtText(view, 'R1C2', 'end');
+      const selCtx = resolveTableContextAtSelection(view.state)!;
+      const cellRelPos = selCtx.map.positionAt(selCtx.rowIndex, selCtx.colIndex, selCtx.tableNode);
+      const cellPos = selCtx.tableStart + cellRelPos;
+      view.dispatch(
+        view.state.tr.setSelection(CellSelection.create(view.state.doc, cellPos))
+      );
+      expect(view.state.selection instanceof CellSelection).toBe(true);
+      expect(insertCellHardBreak(ctx, view)).toBe(true);
+      expect(ctx.get(serializerCtx)(view.state.doc)).toContain('R1C2<br>');
     });
   });
 
-  it('exits table on Ctrl+Shift+Enter and ignores IME composing Enter', async () => {
+  it('exits table on Ctrl+Shift+Enter and ignores IME composing Enter and Tab', async () => {
     const editor = await createTableTestEditor('| H1 | H2 |\n| - | - |\n| A1 | A2 |');
 
     editor.action((ctx) => {
@@ -286,6 +320,22 @@ describe('tableActions Excel-style keyboard navigation and line breaks', () => {
       );
       expect(handledIme).toBe(true);
       expect(imeEvent.defaultPrevented).toBe(false);
+      expect(resolveTableContextAtSelection(view.state)).toMatchObject({
+        rowIndex: 1,
+        colIndex: 0,
+      });
+
+      const imeTabEvent = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      const handledImeTab = Boolean(
+        view.someProp('handleKeyDown', (handler) => handler(view, imeTabEvent))
+      );
+      expect(handledImeTab).toBe(true);
+      expect(imeTabEvent.defaultPrevented).toBe(false);
       expect(resolveTableContextAtSelection(view.state)).toMatchObject({
         rowIndex: 1,
         colIndex: 0,
@@ -546,5 +596,131 @@ describe('WysiwygEditor Notion-style table controls UI', () => {
     await screen.findByRole('menuitem', {
       name: jaCatalog.editor.tableActionAlignCenter,
     });
+  });
+
+  it('emits trailing <br> immediately when insertLineBreak is called inside a table cell', async () => {
+    const onChange = vi.fn();
+    const editorRef = createRef<WysiwygEditorHandle>();
+
+    const { container } = render(
+      <I18nProvider initialLang="ja" initialCatalog={jaCatalog}>
+        <WysiwygEditor
+          ref={editorRef}
+          value={'| H1 | H2 |\n| --- | --- |\n| A | B |'}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror th')).not.toBeNull();
+    });
+
+    editorRef.current?.insertLineBreak();
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror th br')).not.toBeNull();
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('<br>');
+    });
+  });
+
+  it('appends a paragraph when clicking below a trailing table, using header button, or inserting a new table', async () => {
+    const onChange = vi.fn();
+    const editorRef = createRef<WysiwygEditorHandle>();
+
+    const { container, unmount } = render(
+      <I18nProvider initialLang="ja" initialCatalog={jaCatalog}>
+        <WysiwygEditor
+          ref={editorRef}
+          value={'| H1 | H2 |\n| --- | --- |\n| A1 | A2 |'}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('.ProseMirror table')).not.toBeNull();
+    });
+
+    const scrollEl = container.querySelector('.wysiwyg-editor-scroll') as HTMLElement;
+    const tableEl = container.querySelector('.ProseMirror table') as HTMLTableElement;
+    const proseMirrorEl = container.querySelector('.ProseMirror') as HTMLElement;
+    const makeRect = (top: number, height: number): DOMRect =>
+      ({
+        left: 0,
+        top,
+        width: 500,
+        height,
+        right: 500,
+        bottom: top + height,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    vi.spyOn(tableEl, 'getBoundingClientRect').mockReturnValue(makeRect(20, 100));
+
+    // Clicking blank area below the trailing table appends one paragraph
+    fireEvent.click(scrollEl, { button: 0, clientX: 120, clientY: 200 });
+    await waitFor(() => {
+      expect(proseMirrorEl.lastElementChild?.tagName).toBe('P');
+      expect(proseMirrorEl.querySelectorAll(':scope > p').length).toBe(1);
+    });
+
+    // Clicking below again when the trailing block is already a paragraph does not duplicate it
+    const appendedP = proseMirrorEl.lastElementChild as HTMLElement;
+    vi.spyOn(appendedP, 'getBoundingClientRect').mockReturnValue(makeRect(130, 24));
+    fireEvent.click(scrollEl, { button: 0, clientX: 120, clientY: 220 });
+    expect(proseMirrorEl.querySelectorAll(':scope > p').length).toBe(1);
+    unmount();
+
+    // Header "下に段落" button exits the table
+    const headerRef = createRef<WysiwygEditorHandle>();
+    const headerRender = render(
+      <I18nProvider initialLang="ja" initialCatalog={jaCatalog}>
+        <WysiwygEditor
+          ref={headerRef}
+          value={'| H1 | H2 |\n| --- | --- |\n| A1 | A2 |'}
+          onChange={vi.fn()}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const exitBtn = await waitFor(() =>
+      screen.getByRole('button', { name: jaCatalog.editor.tableInsertParagraphAfterBtn })
+    );
+    fireEvent.click(exitBtn);
+    await waitFor(() => {
+      const pm = headerRender.container.querySelector('.ProseMirror');
+      expect(pm?.lastElementChild?.tagName).toBe('P');
+    });
+    headerRender.unmount();
+
+    // Inserting a table into an empty document keeps a trailing paragraph after it
+    const insertRef = createRef<WysiwygEditorHandle>();
+    const insertRender = render(
+      <I18nProvider initialLang="ja" initialCatalog={jaCatalog}>
+        <WysiwygEditor
+          ref={insertRef}
+          value=""
+          onChange={vi.fn()}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      expect(insertRender.container.querySelector('.ProseMirror')).not.toBeNull();
+    });
+    insertRef.current?.insertTable(2, 2);
+    await waitFor(() => {
+      const pm = insertRender.container.querySelector('.ProseMirror');
+      expect(pm?.querySelector('table')).not.toBeNull();
+      expect(pm?.lastElementChild?.tagName).toBe('P');
+    });
+    insertRender.unmount();
   });
 });

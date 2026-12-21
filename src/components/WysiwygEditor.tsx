@@ -20,7 +20,13 @@ import {
 } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { commonmark, linkSchema } from '@milkdown/kit/preset/commonmark';
-import { gfm, remarkGFMPlugin, strikethroughInputRule } from '@milkdown/kit/preset/gfm';
+import {
+  gfm,
+  remarkGFMPlugin,
+  strikethroughInputRule,
+  tableCellSchema,
+  tableHeaderSchema,
+} from '@milkdown/kit/preset/gfm';
 import { block, type BlockProvider } from '@milkdown/kit/plugin/block';
 import { cursor, dropIndicatorConfig } from '@milkdown/kit/plugin/cursor';
 import { history } from '@milkdown/kit/plugin/history';
@@ -120,6 +126,7 @@ import {
   insertTableRowAt,
   resolveTableContextAtCoords,
   resolveTableContextAtSelection,
+  serializeTableCellContentPreservingBreaks,
   setTableColumnAlignmentAt,
   type TableCellContext,
 } from './wysiwyg/tableActions';
@@ -943,6 +950,30 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           ctx.set(rootCtx, mountEl);
           ctx.set(defaultValueCtx, initMarkdown);
           ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
+          ctx.update(tableCellSchema.key, (prev) => (innerCtx) => {
+            const base = prev(innerCtx);
+            return {
+              ...base,
+              toMarkdown: {
+                match: (node) => node.type.name === 'table_cell',
+                runner: (state, node) => {
+                  serializeTableCellContentPreservingBreaks(state, node);
+                },
+              },
+            };
+          });
+          ctx.update(tableHeaderSchema.key, (prev) => (innerCtx) => {
+            const base = prev(innerCtx);
+            return {
+              ...base,
+              toMarkdown: {
+                match: (node) => node.type.name === 'table_header',
+                runner: (state, node) => {
+                  serializeTableCellContentPreservingBreaks(state, node);
+                },
+              },
+            };
+          });
           ctx.update(remarkStringifyOptionsCtx, (prev) => ({
             ...prev,
             handlers: {
@@ -1437,7 +1468,11 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       });
     };
 
-    const tableActions = [
+    const tableActions: Array<{
+      label: string;
+      title?: string;
+      onRun: (ctx: Ctx, view: EditorView, selCtx: TableCellContext) => void;
+    }> = [
       {
         label: t.editor.tableAddRowAfter,
         onRun: (ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
@@ -1468,6 +1503,13 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           insertCellHardBreak(ctx, view);
         },
       },
+      {
+        label: t.editor.tableInsertParagraphAfterBtn,
+        title: t.editor.tableActionInsertParagraphAfter,
+        onRun: (ctx: Ctx, view: EditorView, selCtx: TableCellContext) => {
+          insertParagraphAfterTableAt(ctx, view, selCtx.tablePos);
+        },
+      },
     ];
 
     return (
@@ -1481,6 +1523,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
                   key={action.label}
                   type="button"
                   className="wysiwyg-table-btn"
+                  title={action.title}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => runHeaderTableAction(action.onRun)}
                 >

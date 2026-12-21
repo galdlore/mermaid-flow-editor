@@ -684,4 +684,31 @@ describe('MarkdownEditor split mode scroll synchronization', () => {
     fireEvent.click(screen.getByRole('button', { name: 'すべて置換' }));
     expect(textarea.value).toBe('\nB1\n\nB2\n\nB3');
   });
+
+  it('moves across consecutive cells with Tab even when cell text is selected in split mode', () => {
+    const md = [
+      '| H1 | H2 | H3 |',
+      '| --- | --- | --- |',
+      '| A1 | A2 | A3 |',
+    ].join('\n');
+
+    render(<ControlledSplitEditor initialValue={md} />);
+
+    const textarea = screen.getByPlaceholderText(
+      'ここにMarkdownを入力するか、上部のボタンから要素を挿入してください。'
+    ) as HTMLTextAreaElement;
+
+    const h1Pos = md.indexOf('H1') + 2;
+    textarea.setSelectionRange(h1Pos, h1Pos);
+
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('H2');
+
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('H3');
+
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe('A1');
+    expect(textarea.value).toBe(md);
+  });
 });

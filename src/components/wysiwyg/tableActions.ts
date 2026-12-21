@@ -4,11 +4,11 @@ import { tableCellSchema, tableRowSchema } from '@milkdown/kit/preset/gfm';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { type EditorState, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import {
+  CellSelection,
   TableMap,
   addColumnAfter,
   addColumnBefore,
   deleteColumn,
-  isInTable,
 } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { TableAlignment } from './types';
@@ -100,6 +100,38 @@ export function resolveTableContextAtCoords(
 export function resolveTableContextAtSelection(
   state: EditorState
 ): TableCellContext | null {
+  if (state.selection instanceof CellSelection) {
+    const $cell = state.selection.$headCell;
+    let tablePos = -1;
+    let tableNode: ProseNode | null = null;
+    for (let d = $cell.depth; d > 0; d -= 1) {
+      const node = $cell.node(d);
+      if (node.type.name === 'table') {
+        tablePos = $cell.before(d);
+        tableNode = node;
+        break;
+      }
+    }
+    if (tableNode && tablePos >= 0) {
+      const tableStart = tablePos + 1;
+      const map = TableMap.get(tableNode);
+      if (map.height > 0 && map.width > 0) {
+        const rect = map.findCell($cell.pos - tableStart);
+        return {
+          tableNode,
+          tablePos,
+          tableStart,
+          map,
+          rowIndex: rect.top,
+          colIndex: rect.left,
+          rowCount: map.height,
+          colCount: map.width,
+          alignment: getColumnAlignment(tableNode, map, rect.left, rect.top),
+        };
+      }
+    }
+  }
+
   const anchors = [state.selection.$head, state.selection.$from];
   for (const $pos of anchors) {
     let tablePos = -1;
@@ -196,8 +228,12 @@ export function focusTableCell(
 
 /** テーブルセル内に hardbreak ノード（Markdown出力時は <br>）を挿入する */
 export function insertCellHardBreak(ctx: Ctx, view: EditorView): boolean {
-  if (!isInTable(view.state)) {
+  const tableCtx = resolveTableContextAtSelection(view.state);
+  if (!tableCtx) {
     return false;
+  }
+  if (!(view.state.selection instanceof TextSelection)) {
+    focusTableCell(view, tableCtx.tablePos, tableCtx.rowIndex, tableCtx.colIndex, 'end');
   }
   const { selection, tr } = view.state;
   if (!(selection instanceof TextSelection)) {
@@ -207,6 +243,44 @@ export function insertCellHardBreak(ctx: Ctx, view: EditorView): boolean {
   view.dispatch(
     tr.replaceSelectionWith(hardbreakNode, false).scrollIntoView()
   );
+  return true;
+}
+
+/** 末尾の hardbreak を削除せず保持したままテーブルセル内容を Markdown AST へ出力する */
+export function serializeTableCellContentPreservingBreaks(
+  state: {
+    openNode: (type: string) => void;
+    next: (content: ProseNode['content']) => void;
+    closeNode: () => void;
+  },
+  node: ProseNode
+): void {
+  state.openNode('tableCell');
+  const paragraph = node.content.firstChild;
+  if (node.childCount === 1 && paragraph?.type.name === 'paragraph') {
+    state.next(paragraph.content);
+  } else {
+    state.next(node.content);
+  }
+  state.closeNode();
+}
+
+/** ドキュメント末尾が表のとき、既存の選択位置を保ったまま直後に空段落を1つ追加する */
+export function ensureParagraphAfterTrailingTable(
+  ctx: Ctx,
+  view: EditorView
+): boolean {
+  const { doc, selection } = view.state;
+  if (doc.lastChild?.type.name !== 'table') {
+    return false;
+  }
+  const paragraph = paragraphSchema.type(ctx).createAndFill();
+  if (!paragraph) {
+    return false;
+  }
+  const tr = view.state.tr.insert(doc.content.size, paragraph);
+  tr.setSelection(selection.map(tr.doc, tr.mapping));
+  view.dispatch(tr);
   return true;
 }
 
@@ -516,7 +590,7 @@ export function moveTableCellHorizontal(
   return true;
 }
 
-/** Enter / Shift+Enter によるセル間の上下移動（最終行Enter時は末尾に1行追加） */
+/** Enter による次行の先頭列への移動（最終行Enter時は末尾に1行追加して先頭列へ移動） */
 export function moveTableCellVertical(
   ctx: Ctx,
   view: EditorView,
@@ -533,7 +607,7 @@ export function moveTableCellVertical(
         view,
         current.tablePos,
         current.rowIndex + 1,
-        current.colIndex,
+        0,
         'end'
       );
     }
@@ -543,7 +617,7 @@ export function moveTableCellVertical(
       current.tablePos,
       current.rowIndex,
       'after',
-      current.colIndex
+      0
     );
   }
 

@@ -28,6 +28,7 @@ import {
 } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { callCommand } from '@milkdown/kit/utils';
+import { ensureParagraphAfterTrailingTable } from '../components/wysiwyg/tableActions';
 import type { TranslationCatalog } from '../locales/types';
 
 export type BlockInsertItemId =
@@ -544,6 +545,9 @@ export function insertBlockFromMenu(
     }
     case 'table': {
       handled = callCommand(insertTableCommand.key, { row: 3, col: 3 })(ctx);
+      if (handled) {
+        ensureParagraphAfterTrailingTable(ctx, view);
+      }
       break;
     }
     case 'divider': {

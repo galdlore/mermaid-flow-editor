@@ -155,7 +155,7 @@ Electronでは`contextIsolation: true`、`nodeIntegration: false`、`sandbox: tr
 | `Ctrl + B` / `I` / `E` / `K` / `Shift + X` | 2ペイン編集での太字・斜体・インラインコード・リンク・打ち消し線の挿入と解除 |
 | `Ctrl + \` | 選択範囲またはカーソル位置の書式をクリア |
 | `Alt + ドラッグ` / `Alt + Shift + 矢印` | 2ペイン編集での矩形選択（矩形選択モード中は通常のドラッグや`Shift + 矢印`、選択中は`Ctrl + C`/`X`/`V`でコピー・切り取り・列貼り付け） |
-| `Tab` / `Enter` / `Ctrl + Enter` | 見た目編集の表内で次セルへ移動 / 下セルへ移動 / セル内改行（`Alt + Enter`も可） |
+| `Tab` / `Enter` / `Shift・Ctrl・Alt + Enter` / `Ctrl + Shift + Enter` | 見た目編集の表内で次セルへ移動 / 次行の先頭列へ移動 / セル内改行 / 表の下に段落を追加 |
 | `Escape` | 開いているモーダル、ドロップダウンメニュー、タブ一覧シート、矩形選択を閉じる・解除 |
 
 ### 8.2 ローカルコマンドとGitHub Actions

@@ -56,7 +56,10 @@ import {
   syncWysiwygSearch,
   type WysiwygSearchSummary,
 } from './searchPlugin';
-import { insertCellHardBreak } from './tableActions';
+import {
+  ensureParagraphAfterTrailingTable,
+  insertCellHardBreak,
+} from './tableActions';
 import type { WysiwygEditorHandle } from './types';
 
 export interface CreateWysiwygHandleDeps {
@@ -711,6 +714,9 @@ export function createWysiwygImperativeHandle({
       const safeCols = Math.max(1, Math.min(12, cols));
       runWithFocus((editor) => {
         editor.action(callCommand(insertTableCommand.key, { row: safeRows + 1, col: safeCols }));
+        editor.action((ctx) => {
+          ensureParagraphAfterTrailingTable(ctx, ctx.get(editorViewCtx));
+        });
       });
     },
 
@@ -1000,15 +1006,64 @@ export function handleWysiwygContainerClick(
   }
 
   const taskLi = target?.closest('li[data-item-type="task"]') as HTMLElement | null;
-  if (!taskLi || !editor || !ready) {
+  if (taskLi && editor && ready) {
+    const rect = taskLi.getBoundingClientRect();
+    // 左端のチェックボックス描画領域がクリックされたときだけトグルする
+    if (event.clientX - rect.left <= 28) {
+      event.preventDefault();
+      toggleTaskListItemAtDom(editor, taskLi);
+      flushCurrentMarkdown();
+      return;
+    }
+  }
+
+  if (event.defaultPrevented || event.button !== 0 || !editor || !ready) {
     return;
   }
-  const rect = taskLi.getBoundingClientRect();
-  // 左端のチェックボックス描画領域がクリックされたときだけトグルする
-  if (event.clientX - rect.left > 28) {
+  if (typeof window !== 'undefined' && window.getSelection()?.isCollapsed === false) {
     return;
   }
-  event.preventDefault();
-  toggleTaskListItemAtDom(editor, taskLi);
-  flushCurrentMarkdown();
+  if (
+    target?.closest(
+      'button, input, textarea, select, a, summary, .wysiwyg-table-controls, .wysiwyg-block-handle, .wysiwyg-block-menu, .wysiwyg-link-popover'
+    )
+  ) {
+    return;
+  }
+
+  let appended = false;
+  editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    if (target && view.dom.contains(target) && target !== view.dom) {
+      return;
+    }
+    const lastBlockEl = view.dom.lastElementChild as HTMLElement | null;
+    const lastChild = view.state.doc.lastChild;
+    if (!lastBlockEl || !lastChild) {
+      return;
+    }
+    const lastBlockRect = lastBlockEl.getBoundingClientRect();
+    if (lastBlockRect.height <= 0 || event.clientY <= lastBlockRect.bottom) {
+      return;
+    }
+    if (lastChild.type.name !== 'paragraph') {
+      const paragraph = paragraphSchema.type(ctx).createAndFill();
+      if (!paragraph) {
+        return;
+      }
+      const endPos = view.state.doc.content.size;
+      const tr = view.state.tr.insert(endPos, paragraph);
+      tr.setSelection(TextSelection.create(tr.doc, endPos + 1));
+      view.dispatch(tr.scrollIntoView());
+      view.focus();
+      appended = true;
+    } else if (target && !view.dom.contains(target)) {
+      const tr = view.state.tr.setSelection(TextSelection.atEnd(view.state.doc));
+      view.dispatch(tr.scrollIntoView());
+      view.focus();
+    }
+  });
+  if (appended) {
+    flushCurrentMarkdown();
+  }
 }

@@ -485,10 +485,10 @@ export interface TableInteractionDeps {
 }
 
 /**
- * 表セル内での純Excel風キーボード操作・セル内改行・脱出を提供する Milkdown プラグイン。
+ * 表セル内での連続入力向けキーボード操作・セル内改行・脱出を提供する Milkdown プラグイン。
  * - Tab / Shift+Tab: 左右セル移動（最右下Tabで末尾に行追加）
- * - Enter / Shift+Enter: 上下セル移動（最終行Enterで末尾に行追加）
- * - Ctrl+Enter / Alt+Enter: セル内改行 (<br>)
+ * - Enter: 次行の先頭列へ移動（最終行Enterで末尾に行追加して先頭列へ移動）
+ * - Shift+Enter / Ctrl+Enter / Alt+Enter: セル内改行 (<br>)
  * - Ctrl+Shift+Enter: 表の直後に新しい段落を追加して脱出
  */
 export function createTableInteractionPlugin(deps: TableInteractionDeps) {
@@ -499,8 +499,8 @@ export function createTableInteractionPlugin(deps: TableInteractionDeps) {
         handleKeyDown: (view, event) => {
           const tableCtx = resolveTableContextAtSelection(view.state);
           if (event.isComposing || event.keyCode === 229) {
-            // 表内で IME 変換確定の Enter が後続の Milkdown tableKeymap (ExitTable) を誤発動させない
-            if (tableCtx && event.key === 'Enter') {
+            // 表内で IME 変換中の Enter / Tab が後続の Milkdown tableKeymap を誤発動させない
+            if (tableCtx && (event.key === 'Enter' || event.key === 'Tab')) {
               return true;
             }
             return false;
@@ -521,22 +521,18 @@ export function createTableInteractionPlugin(deps: TableInteractionDeps) {
               }
               return true;
             }
-            if ((isMod || event.altKey) && !event.shiftKey) {
+            if (isMod || event.altKey || event.shiftKey) {
               event.preventDefault();
               if (insertCellHardBreak(ctx, view)) {
                 deps.onAfterTableMutated();
               }
               return true;
             }
-            if (!isMod && !event.altKey) {
-              event.preventDefault();
-              const dir = event.shiftKey ? -1 : 1;
-              if (moveTableCellVertical(ctx, view, dir)) {
-                deps.onAfterTableMutated();
-              }
-              return true;
+            event.preventDefault();
+            if (moveTableCellVertical(ctx, view, 1)) {
+              deps.onAfterTableMutated();
             }
-            return false;
+            return true;
           }
 
           if (event.key === 'Tab' && !isMod && !event.altKey) {

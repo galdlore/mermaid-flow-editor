@@ -1403,19 +1403,27 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
 
       if (event.key === 'Tab') {
         event.preventDefault();
-        if (target.selectionStart === target.selectionEnd) {
-          const tableCtx = detectMarkdownTableAtCursor(value, target.selectionStart);
-          if (tableCtx) {
-            const moved = moveMarkdownTableCell(value, tableCtx, event.shiftKey ? -1 : 1);
-            if (moved) {
-              if (moved.nextValue !== value) {
-                applyEdit(moved.nextValue, moved.nextStart, moved.nextEnd);
-              } else {
-                target.setSelectionRange(moved.nextStart, moved.nextEnd);
-                setSplitTableCtx(detectMarkdownTableAtCursor(value, moved.nextStart));
-              }
-              return;
+        const startTableCtx = detectMarkdownTableAtCursor(value, target.selectionStart);
+        const endTableCtx =
+          target.selectionStart === target.selectionEnd
+            ? startTableCtx
+            : detectMarkdownTableAtCursor(value, target.selectionEnd);
+        const isSingleCellSelection =
+          startTableCtx !== null &&
+          endTableCtx !== null &&
+          startTableCtx.blockStart === endTableCtx.blockStart &&
+          startTableCtx.rowIndex === endTableCtx.rowIndex &&
+          startTableCtx.colIndex === endTableCtx.colIndex;
+        if (isSingleCellSelection) {
+          const moved = moveMarkdownTableCell(value, startTableCtx, event.shiftKey ? -1 : 1);
+          if (moved) {
+            if (moved.nextValue !== value) {
+              applyEdit(moved.nextValue, moved.nextStart, moved.nextEnd);
+            } else {
+              target.setSelectionRange(moved.nextStart, moved.nextEnd);
+              setSplitTableCtx(detectMarkdownTableAtCursor(value, moved.nextStart));
             }
+            return;
           }
         }
         const result = computeTabIndentEdit(
