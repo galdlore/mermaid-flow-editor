@@ -1,142 +1,144 @@
 # Mermaid Flow Editor
 
-GUI操作でMarkdown文書と33種類のMermaid図を編集できるエディタです。Windows向け軽量デスクトップアプリ（Go / Wails）および従来版（Electron）、ブラウザから使えるDocker版、[Chromeウェブストア](https://chromewebstore.google.com/detail/mermaid-flow-editor/acglgnfjffdmajcdkhcdgjpbdpfmgcek)で公開中のChrome拡張機能版として利用できます。
+**English** | [日本語](README.ja.md)
 
-詳しい機能と設計の仕様は[機能および設計仕様書](docs/SPECIFICATION.md)にまとめています。
+A GUI-based editor for Markdown documents and 33 types of Mermaid diagrams. Available as a lightweight Windows desktop app (Go / Wails), a legacy desktop app (Electron), a browser-accessible Docker app, and a Chrome extension on the [Chrome Web Store](https://chromewebstore.google.com/detail/mermaid-flow-editor/acglgnfjffdmajcdkhcdgjpbdpfmgcek).
 
-## 主な機能
+For detailed feature and architecture documentation, see the [Feature and Design Specification (Japanese)](docs/SPECIFICATION.md).
 
-| 機能分類 | できること |
+## Key Features
+
+| Category | Capabilities |
 |---|---|
-| 2つの編集モード切替 | スクロール同期に対応した「2ペイン編集」と、数式やアラートもそのまま直接編集できる「見た目編集（WYSIWYG）」を切り替えられます |
-| 複数タブとファイルドロップ | 複数ファイルをタブで切り替えでき、`.md`や`.markdown`や`.txt`のドロップで新しいタブを開けます（デスクトップ版は起動中に別ファイルをダブルクリックしても別タブで開きます） |
-| 同名ファイルの連番整理 | 同じ名前のファイルを複数開いたときは、`sample (2).md`のように自動で番号を付けて区別します |
-| Markdown書式と表・矩形選択 | 見出し、書式クリア（`Ctrl+\`）、表のNotion・Excel風操作と`<br>`セル内改行に加え、2ペイン編集では矩形選択（コピー・切り取り・列貼り付け）やEnterリスト自動継続に対応します |
-| 拡張Markdownとアウトライン | KaTeX数式、GitHubアラート5種、折りたたみ、コードハイライトとコピーボタン、`[TOC]`目次と見出しアウトライン、ハイライト・上付き・下付きをプレビューと見た目編集の両方で扱えます |
-| 検索・置換と正規表現支援 | 通常検索と正規表現検索（`$1`等の参照置換）に加え、`\n\t`エスケープモードと`\t`/`\n`挿入チップ、GUIビルダー・解説・安全なテスト機能付きの正規表現アシスタントを備えています |
-| 33種類のMermaid図GUI編集 | フローチャート、スイムレーン、ツリー、カンバン、円グラフ、XYチャート、構成図、マインドマップ、四象限、シーケンス、クラス、状態遷移、ER、ガント、C4、Gitグラフ、タイムライン、ブロック、レールロード、石川図、ユーザージャーニー、ツリーマップ、ベン図、ウォードリーマップ、クネビン図、要件図、パケット図、イベントモデリング、サンキー、レーダーチャート、バージョン情報、エージェントフロー、ユースケース図に対応し、フローチャートは接続先を自動調整します |
-| ファイルメニュー統合と各種出力 | 新規・開く・保存・別名保存・HTML出力・PDF出力・印刷を「ファイル」メニューへ整理して格納しています |
-| 暗号化対応クラウド読み書き | 設定画面からOpenCloudやWebDAV、カスタムHTTP APIを登録し、サブフォルダ閲覧、別名保存、パスフレーズ暗号化保持（AES-256-GCM）を行えます |
-| 使い方ガイドと設定・フォント | ツールバー右上の設定ボタンから日英表示切替、Tabインデント幅、エディタ用と本文用の個別フォント（HTML・PDF出力反映）、保存先設定を開け、ヘルプボタンから内蔵の使い方ガイドを別タブで開けます |
-| モバイル向けレスポンシブUI | スマホ画面では「見た目編集」を初期表示とし、上部の切替欄とタブ一覧シートで快適に操作できます |
-| 環境別の保存と印刷 | Windowsネイティブダイアログ（Wails / Electron）、ブラウザの上書き保存、ダウンロード保存、PDF書き出し・印刷に対応します |
+| Dual editing modes | Switch between scroll-synced **Split Edit** (two-pane Markdown + preview) and **Visual Edit** (WYSIWYG), where math expressions and alerts can be edited directly |
+| Multi-tab & file drop | Manage multiple files in tabs and open new tabs by dropping `.md`, `.markdown`, or `.txt` files (desktop builds also open double-clicked files in a new tab of the running window) |
+| Duplicate filename numbering | Automatically distinguishes multiple open files with the same name using numbered suffixes such as `sample (2).md` |
+| Markdown formatting, tables & rectangular selection | Headings, clear formatting (`Ctrl+\`), Notion/Excel-style table controls with `<br>` cell line breaks, plus rectangular (column) selection (copy, cut, column paste) and automatic list continuation on Enter in Split Edit |
+| Extended Markdown & outline | KaTeX math, all 5 GitHub alerts, collapsible `<details>` blocks, syntax-highlighted code blocks with copy buttons, `[TOC]` table of contents, heading outline, highlight, superscript, and subscript in both Preview and Visual Edit |
+| Search, replace & regex assistant | Plain-text and regex search/replace (including backreferences like `$1`), `\n\t` escape mode with `\t`/`\n` insertion chips, and a regex assistant with a GUI builder, explainer, and safe tester |
+| GUI editing for 33 Mermaid diagram types | Supports Flowchart, Swimlane, Tree, Kanban, Pie Chart, XY Chart, Architecture, Mindmap, Quadrant, Sequence, Class, State, ER, Gantt, C4, Git Graph, Timeline, Block, Railroad, Ishikawa, User Journey, Treemap, Venn, Wardley Map, Cynefin, Requirement, Packet, Event Modeling, Sankey, Radar Chart, Info, Agent Flow, and Use Case diagrams, with automatic flowchart handle routing |
+| Unified File menu & exports | Consolidates New, Open, Save, Save As, Export HTML, Export PDF, and Print under the **File** menu |
+| Encrypted cloud sync | Configure OpenCloud, WebDAV, or custom HTTP APIs in Settings for subfolder browsing, Save As, and passphrase-encrypted credential storage (AES-256-GCM) |
+| Built-in guide, settings & fonts | Open Settings from the top-right toolbar button to switch UI language (English/Japanese), change Tab indent width, choose separate fonts for editor and prose (applied to HTML/PDF exports), and configure cloud storage; open the built-in user guide in a new tab from the Help button |
+| Responsive mobile UI | Defaults to Visual Edit on narrow mobile screens, with a top pane switcher and a tab list sheet for comfortable navigation |
+| Platform-aware save & print | Supports native Windows dialogs (Wails / Electron), in-browser overwrite save, file download, PDF export, and printing |
 
-## 採用している技術
+## Tech Stack
 
-| 領域 | 使用技術 |
+| Area | Technologies |
 |---|---|
-| デスクトップ基盤（軽量版） | Go, Wails v2, Windows WebView2 |
-| デスクトップ基盤（従来版） | Electron, electron-builder |
-| 画面とビルド | React, TypeScript, Vite |
-| 見た目編集（WYSIWYG） | @milkdown/kit |
-| 図形と接続のGUI | @xyflow/react |
-| 描画・解析・数式・アイコン | mermaid, react-markdown, remark-gfm, remark-math, rehype-katex, rehype-highlight, katex, @eslint-community/regexpp, lucide-react |
-| テスト基盤 | node:test, Vitest, Testing Library, jsdom, Go testing |
+| Desktop runtime (lightweight) | Go, Wails v2, Windows WebView2 |
+| Desktop runtime (legacy) | Electron, electron-builder |
+| UI & build | React, TypeScript, Vite |
+| Visual editor (WYSIWYG) | @milkdown/kit |
+| Diagram GUI canvas | @xyflow/react |
+| Rendering, parsing, math & icons | mermaid, react-markdown, remark-gfm, remark-math, rehype-katex, rehype-highlight, katex, @eslint-community/regexpp, lucide-react |
+| Testing | node:test, Vitest, Testing Library, jsdom, Go testing |
 
-## セットアップと起動手順
+## Setup & Running Locally
 
-Node.jsがインストールされた環境で、以下のコマンドを順番に実行してください。
+With Node.js installed, run the following commands in order:
 
 ```bash
-# 依存パッケージのインストール
+# Install dependencies
 npm install
 
-# 開発モードでの起動
+# Start in development mode
 npm run dev
 
-# 単体テストとUI結合テストの実行
+# Run unit and UI integration tests
 npm test
 
-# 型検査と本番ビルドの実行
+# Type-check and run the production build
 npm run build
 ```
 
-別PCでクローンした環境を再現する場合は、`npm install`または`npm ci`を使用してください。
+When reproducing the environment on another machine, use `npm install` or `npm ci`.
 
-### Windows向け軽量デスクトップ版（Go / Wails）のビルド手順
+### Building the Lightweight Windows Desktop App (Go / Wails)
 
-Windows 11向けの単体実行ファイル（約20MB）を作成する場合は、Go（[wails/go.mod](wails/go.mod)に記載のバージョン）をインストールしたうえで、Wails CLIを導入してください。ビルドにはWindows標準のWebView2ランタイムを利用します。
+To build the standalone Windows 11 executable (~20 MB), install Go (the version specified in [wails/go.mod](wails/go.mod)) and the Wails CLI. The app uses the built-in Windows WebView2 runtime.
 
 ```bash
-# Wails CLIのインストール
+# Install Wails CLI
 go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
 
-# Goバックエンドの単体テストを実行
+# Run Go backend unit tests
 npm run test:wails
 
-# 軽量デスクトップ版のビルド
+# Build the lightweight desktop app
 npm run build:wails
 ```
 
-ルートの`wailsbuild.bat`を実行しても同じビルドを行えます。完了すると`wails/build/bin/mermaid-markdown-editor.exe`が出力されます。
+You can also run `wailsbuild.bat` at the repository root to perform the same build. The compiled binary is written to `wails/build/bin/mermaid-markdown-editor.exe`.
 
-`.md`や`.markdown`ファイルをダブルクリックで開けるようにしたい場合は、`wails/register-file-association.bat`を実行してください。ユーザー単位のレジストリ（`HKCU`）へ登録するため管理者権限は不要です。解除するときは`wails/unregister-file-association.bat`を実行します。ポータブル配布ZIPを展開した場合は、同じフォルダ内の実行ファイルへそのまま関連付けられます。アプリをすでに開いている状態で別の`.md`ファイルをダブルクリックした場合も、単一インスタンス連携により既存ウィンドウの新しいタブで開きます。
+To open `.md` and `.markdown` files by double-clicking them, run `wails/register-file-association.bat`. It registers entries under the per-user registry (`HKCU`), so administrator privileges are not required. To undo the association, run `wails/unregister-file-association.bat`. When using the portable distribution ZIP, it associates files directly with the executable in the same folder. Double-clicking another `.md` file while the app is already running opens it in a new tab of the existing window via single-instance handoff.
 
-### Windows向け従来版（Electron）のビルド手順
+### Building the Legacy Windows Desktop App (Electron)
 
-従来のElectron版インストーラを作成する場合は、次のコマンドを実行してください。環境によってはインストール時にElectronの実行スクリプト承認を求められる場合があるため、その際は`npm install-scripts approve electron`を実行したあと再度インストールを行ってください。
+To build the legacy Electron installer, run the following command. Depending on your environment, you may be prompted to approve Electron's install scripts; if so, run `npm install-scripts approve electron` and install again.
 
 ```bash
-# Windows向けインストーラの作成
+# Build the Windows installer
 npm run dist
 ```
 
-## ショートカットキー
+## Keyboard Shortcuts
 
-| キー操作 | 実行される動作 |
+| Shortcut | Action |
 |---|---|
-| `Ctrl + N` / `Alt + N` | 新規タブを作成する（通常ブラウザタブでは`Alt+N`または`Ctrl+Alt+N`） |
-| `Ctrl + O` | Markdownファイルを開く |
-| `Ctrl + S` | 上書き保存する（設定時はクラウドへも同期保存） |
-| `Ctrl + Shift + S` | 名前を付けて保存する |
-| `Ctrl + P` | 印刷またはPDFとして保存する |
-| `Ctrl + F` / `Ctrl + H` | 検索バーを開く / 置換欄を展開して開く |
-| `Ctrl + B` / `I` / `E` / `K` / `Shift + X` | 2ペイン編集で太字・斜体・インラインコード・リンク・打ち消し線を切り替える |
-| `Ctrl + \` | 書式をクリアする |
-| `Alt + ドラッグ` / `Alt + Shift + 矢印` | 2ペイン編集で矩形選択する（選択中は`Ctrl+C`/`X`/`V`でコピー・切り取り・列貼り付け、矩形モード時はドラッグや`Shift+矢印`のみでも選択可能） |
-| `Escape` | 開いているメニュー、モーダル、タブ一覧シート、矩形選択を閉じる |
+| `Ctrl + N` / `Alt + N` | Create a new tab (in regular browser tabs, use `Alt+N` or `Ctrl+Alt+N`) |
+| `Ctrl + O` | Open a Markdown file |
+| `Ctrl + S` | Save (also syncs to cloud storage when configured) |
+| `Ctrl + Shift + S` | Save As |
+| `Ctrl + P` | Print or save as PDF |
+| `Ctrl + F` / `Ctrl + H` | Open Find bar / open with Replace expanded |
+| `Ctrl + B` / `I` / `E` / `K` / `Shift + X` | Toggle bold, italic, inline code, link, or strikethrough in Split Edit |
+| `Ctrl + \` | Clear formatting |
+| `Alt + Drag` / `Alt + Shift + Arrow` | Rectangular selection in Split Edit (use `Ctrl+C`/`X`/`V` to copy, cut, or column-paste; in rectangular mode, plain drag or `Shift+Arrow` also works) |
+| `Escape` | Close open menus, modals, the tab list sheet, or rectangular selection |
 
-## Chrome拡張機能としての導入手順
+## Installing as a Chrome Extension
 
-公式の公開ページとして[Chromeウェブストア](https://chromewebstore.google.com/detail/mermaid-flow-editor/acglgnfjffdmajcdkhcdgjpbdpfmgcek)から直接インストールできます。追加したあとは、Chromeのツールバーにある拡張機能アイコンを押すと専用タブでエディタ画面が立ち上がります。
+You can install the official release directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/mermaid-flow-editor/acglgnfjffdmajcdkhcdgjpbdpfmgcek). After adding it, click the extension icon in the Chrome toolbar to launch the editor in a dedicated tab.
 
-### ローカルビルドからの手動導入
+### Manual Installation from a Local Build
 
-開発中の変更を手元のブラウザで試す場合は、Chrome拡張機能パッケージをローカルでビルドして読み込むこともできます。
+To test local changes in your browser, build and load the unpacked Chrome extension package:
 
 ```bash
-# Chrome拡張機能パッケージの作成
+# Build the Chrome extension package
 npm run build:extension
 ```
 
-ストアへ提出するZIPファイルまで一括で作成したい場合は、ルートにある`extensionbuild.bat`を実行してください。処理が終わると直下に`manifest.json`を含む`mermaid-flow-editor-extension.zip`が出力されます。コマンドが成功すると、`dist-extension`フォルダへも必要なファイル一式が出力されます。次にChromeのアドレスバーへ`chrome://extensions`と入力して拡張機能管理画面を開いてください。画面右上のデベロッパーモードを有効にしたあと、「パッケージ化されていない拡張機能を読み込む」から`dist-extension`フォルダを選ぶと導入が完了します。ツールバーの拡張機能アイコンを押すと、専用タブでエディタ画面が立ち上がります。
+To also produce the store submission ZIP file in one step, run `extensionbuild.bat` at the repository root. When finished, `mermaid-flow-editor-extension.zip` (containing `manifest.json`) is generated in the root directory, and the unpacked files are written to `dist-extension`. Open `chrome://extensions` in Chrome, enable **Developer mode** in the top-right corner, click **Load unpacked**, and select the `dist-extension` folder. Click the toolbar icon to open the editor in its own tab.
 
-### バージョン管理とWindows版の自動リリース手順
+### Version Management & Automated Windows Releases
 
-Windows版アプリとChrome拡張機能のバージョンは、プロジェクト直下の`package.json`で一元管理します。`chrome/build-extension.ts`と`wails/sync-frontend.mjs`はビルド時に`package.json`の`version`を自動で読み込み、`dist-extension/manifest.json`と`wails/wails.json`へそれぞれ反映します。`npm run build:extension`や`extensionbuild.bat`、`npm run build:wails`や`wailsbuild.bat`を実行すると、最新の番号が組み込まれます。
+The version number for both the Windows apps and the Chrome extension is managed centrally in `package.json` at the repository root. During builds, `chrome/build-extension.ts` and `wails/sync-frontend.mjs` automatically read `version` from `package.json` and update `dist-extension/manifest.json` and `wails/wails.json`, respectively. Running `npm run build:extension`, `extensionbuild.bat`, `npm run build:wails`, or `wailsbuild.bat` embeds the latest version automatically.
 
-GitHub上での自動リリースは、バージョン差分検知方式を採用しています。`package.json`の`version`を新しい番号（例として`1.2.0`）へ書き換えて`main`ブランチへプッシュすると、`.github/workflows/release-windows.yml`が起動します。既存のタグに`v<バージョン>`が存在しない場合、GitHub Actions上でWails版ポータブルZIP（`mermaid-markdown-editor-wails-v<バージョン>-windows-amd64.zip`、実行ファイル本体と関連付けバッチ2本を同梱）、従来版Electronインストーラ、Chrome拡張機能ZIPの3種類をビルドし、タグ作成とGitHub Releaseへの公開まで自動で進みます。
+GitHub automated releases detect version changes. When you bump `version` in `package.json` (for example, to `1.2.0`) and push to the `main` branch, `.github/workflows/release-windows.yml` runs. If no `v<version>` tag exists yet, GitHub Actions builds all three artifacts—the Wails portable ZIP (`mermaid-markdown-editor-wails-v<version>-windows-amd64.zip`, bundling the executable and both file-association scripts), the legacy Electron installer, and the Chrome extension ZIP—then creates the tag and publishes a GitHub Release automatically.
 
-## Docker（Raspberry Piサーバ対応）での起動手順
+## Running with Docker (Raspberry Pi Supported)
 
-Webブラウザから利用できる静的配信版として、Dockerコンテナで起動できます。`node:22-alpine`と`nginx:1.27-alpine`をベースにしているため、PC（x86_64）だけでなくRaspberry Pi（ARM64 / ARMv7）でもそのままビルドと実行が可能です。
+You can deploy the editor as a static web app inside a Docker container. Because the image is based on `node:22-alpine` and `nginx:1.27-alpine`, it builds and runs on both desktop PCs (`x86_64`) and Raspberry Pi (`ARM64` / `ARMv7`).
 
-他の一般的なサービスや開発用ポート（3000、8080、9000など）と重複しにくいよう、初期設定の公開ポートには`18420`を割り当てています。
+To avoid collisions with common services and development ports (`3000`, `8080`, `9000`, etc.), the default exposed port is `18420`.
 
 ```bash
-# コンテナのビルドとバックグラウンド起動
+# Build and start the container in the background
 docker compose up -d --build
 ```
 
-起動後はブラウザから`http://<サーバのIPアドレス>:18420`へアクセスしてください。公開ポートを変更したい場合は、環境変数`APP_PORT`を指定して起動します。
+Once running, open `http://<server-ip>:18420` in your browser. To use a different port, set the `APP_PORT` environment variable:
 
 ```bash
 APP_PORT=18421 docker compose up -d
 ```
 
-### Dockge（事前ビルド済みイメージ）での起動手順
+### Deploying with Dockge (Prebuilt Image)
 
-GitHub Actionsにより、`main`ブランチへプッシュすると`linux/amd64`および`linux/arm64`向けのイメージがGitHub Container Registry（GHCR）へ公開されます。Dockgeで管理する場合は、新しいスタックの作成画面へ以下の内容を入力してください。
+Pushing to the `main` branch triggers GitHub Actions to publish `linux/amd64` and `linux/arm64` images to GitHub Container Registry (GHCR). When managing the container with Dockge, paste the following into a new stack:
 
 ```yaml
 services:

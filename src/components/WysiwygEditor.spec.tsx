@@ -12,6 +12,7 @@ import { commonmark } from '@milkdown/kit/preset/commonmark';
 import { gfm } from '@milkdown/kit/preset/gfm';
 import { history } from '@milkdown/kit/plugin/history';
 import { listener } from '@milkdown/kit/plugin/listener';
+import { DOMParser as PMDOMParser } from '@milkdown/kit/prose/model';
 import { TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { I18nProvider } from '../i18n';
@@ -31,6 +32,8 @@ import {
 import WysiwygEditor, {
   createExitEmptyContainerOnBackspacePlugin,
   createTabAndListInteractionPlugin,
+  createWebPasteNormalizationPlugin,
+  normalizePastedWebHardbreaks,
   type WysiwygEditorHandle,
 } from './WysiwygEditor';
 import {
@@ -1779,5 +1782,224 @@ describe('WysiwygEditor Tab/Shift+Tab, formatting conversion, clearFormatting, a
       const md = tableOnChange.mock.calls.at(-1)?.[0] as string;
       expect(md).toContain('<br>');
     });
+  });
+});
+
+describe('WysiwygEditor web paste normalization, CJK emphasis, empty heading Backspace, and Delete keymap', () => {
+  it('splits pasted web HTML <br> into paragraphs without emitting trailing backslashes while preserving table cells and internal PM pastes', async () => {
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+
+    const editor = await Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, mountEl);
+        ctx.set(defaultValueCtx, '');
+      })
+      .use(commonmark)
+      .use(gfm)
+      .use(createWebPasteNormalizationPlugin())
+      .create();
+    activeEditors.push(editor);
+
+    const pasteHtml = (html: string) => {
+      return editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        let transformed = html;
+        view.someProp('transformPastedHTML', (fn) => {
+          transformed = fn(transformed, view);
+          return false;
+        });
+        const container = document.createElement('div');
+        container.innerHTML = transformed;
+        const parser = PMDOMParser.fromSchema(view.state.schema);
+        let slice = parser.parseSlice(container, { context: view.state.selection.$from });
+        view.someProp('transformPasted', (fn) => {
+          slice = fn(slice, view, false);
+          return false;
+        });
+        view.dispatch(
+          view.state.tr.replaceWith(0, view.state.doc.content.size, view.state.schema.node('paragraph'))
+        );
+        view.dispatch(view.state.tr.replaceSelection(slice));
+        return {
+          docString: view.state.doc.toString(),
+          markdown: ctx.get(serializerCtx)(view.state.doc),
+        };
+      });
+    };
+
+    const pWithBrs = pasteHtml('<p>行1<br>行2<br>行3</p>');
+    expect(pWithBrs.docString).toBe('doc(paragraph("行1"), paragraph("行2"), paragraph("行3"))');
+    expect(pWithBrs.markdown).toBe('行1\n\n行2\n\n行3\n');
+
+    const spacerBrs = pasteHtml('<p>行1<br><br>行2</p>');
+    expect(spacerBrs.docString).toBe('doc(paragraph("行1"), paragraph("行2"))');
+    expect(spacerBrs.markdown).not.toContain('\\');
+
+    const emptySpacerP = pasteHtml('<p>段落1</p><p><br></p><p>段落2</p>');
+    expect(emptySpacerP.docString).toBe('doc(paragraph("段落1"), paragraph("段落2"))');
+    expect(emptySpacerP.markdown).not.toContain('\\');
+    expect(emptySpacerP.markdown).not.toContain('<br />');
+
+    const inlineSpans = pasteHtml('<span>行1</span><br><span>行2</span>');
+    expect(inlineSpans.docString).toBe('doc(paragraph("行1"), paragraph("行2"))');
+    expect(inlineSpans.markdown).toBe('行1\n\n行2\n');
+
+    const trailingSingleBr = pasteHtml('<span>行1</span><br>');
+    expect(trailingSingleBr.docString).toBe('doc(paragraph("行1"))');
+    expect(trailingSingleBr.markdown).toBe('行1\n');
+
+    const pastedTable = pasteHtml('<table><tr><td>A<br>B</td></tr></table>');
+    expect(pastedTable.docString).toContain('hardbreak');
+
+    const internalPmPaste = pasteHtml('<p data-pm-slice="1 1 []">行1<br>行2</p>');
+    expect(internalPmPaste.docString).toBe('doc(paragraph("行1", hardbreak, "行2"))');
+
+    // 直接ヘルパーで既存表セル内ペースト相当の挙動と非表領域での変換も確認する
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const cellDiv = document.createElement('div');
+      cellDiv.innerHTML = '<table><tr><th>H</th></tr><tr><td>A<br>B</td></tr></table>';
+      const parser = PMDOMParser.fromSchema(view.state.schema);
+      const tableSlice = parser.parseSlice(cellDiv);
+      view.dispatch(
+        view.state.tr.replaceWith(0, view.state.doc.content.size, tableSlice.content)
+      );
+      const tdPos = view.state.doc.toString().indexOf('"A"');
+      expect(tdPos).toBeGreaterThan(-1);
+      setCursorAtText(view, 'A', 'end');
+      const inlineDiv = document.createElement('div');
+      inlineDiv.innerHTML = '<span>X</span><br><span>Y</span>';
+      let inlineSlice = parser.parseSlice(inlineDiv, { context: view.state.selection.$from });
+      view.someProp('transformPasted', (fn) => {
+        inlineSlice = fn(inlineSlice, view, false);
+        return false;
+      });
+      expect(inlineSlice.content.toString()).toContain('hardbreak');
+      expect(normalizePastedWebHardbreaks(inlineSlice, view.state.schema).content.toString()).toContain(
+        'paragraph("X")'
+      );
+    });
+  });
+
+  it('ignores font-weight 500 and normal b tags on paste while keeping true bold', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor value="" onChange={onChange} onEditMermaid={vi.fn()} />
+      </I18nProvider>
+    );
+
+    const pm = await waitFor(() => {
+      const el = container.querySelector('.ProseMirror') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    const html =
+      '<p><span style="font-weight: 500">通常500</span> ' +
+      '<b style="font-weight: 400">通常b400</b> ' +
+      '<span style="font-weight: 700">太字700</span> ' +
+      '<strong>太字strong</strong></p>';
+
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        getData: (type: string) => (type === 'text/html' ? html : ''),
+      },
+    });
+    pm.dispatchEvent(pasteEvent);
+
+    await waitFor(() => {
+      const strongs = Array.from(pm.querySelectorAll('strong')).map((el) => el.textContent);
+      expect(strongs).toEqual(['太字700', '太字strong']);
+      expect(pm.textContent).toContain('通常500');
+      expect(pm.textContent).toContain('通常b400');
+    });
+  });
+
+  it('renders and round-trips CJK-friendly bold and double-tilde strikethrough without shifting ranges', async () => {
+    const onChange = vi.fn();
+    const editorHandleRef = createRef<WysiwygEditorHandle>();
+    const initial = '前文**「太字」**後文**別の太字**末尾 と 前文~~「打消し」~~後文\n';
+
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          ref={editorHandleRef}
+          value={initial}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    await waitFor(() => {
+      const strongs = Array.from(container.querySelectorAll('.ProseMirror strong')).map(
+        (el) => el.textContent
+      );
+      expect(strongs).toEqual(['「太字」', '別の太字']);
+      expect(container.querySelector('.ProseMirror del')?.textContent).toBe('「打消し」');
+    });
+
+    editorHandleRef.current?.insertText('！');
+    await waitFor(() => {
+      const lastMd = onChange.mock.calls.at(-1)?.[0] as string;
+      expect(lastMd).toContain('**「太字」**');
+      expect(lastMd).toContain('**別の太字**');
+      expect(lastMd).toContain('~~「打消し」~~');
+      expect(lastMd).not.toContain('\\*\\*');
+    });
+  });
+
+  it('deletes empty heading on Backspace from following paragraph instead of turning paragraph into heading', async () => {
+    const editor = await createTestEditor('- item\n\n## \n\n本文テキスト');
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      setCursorAtText(view, '本文テキスト', 'start');
+      expect(dispatchKey(view, 'Backspace')).toBe(true);
+    });
+
+    const snap = readEditorSnapshot(editor);
+    expect(snap.parentType).toBe('paragraph');
+    expect(snap.parentText).toBe('本文テキスト');
+    expect(snap.docString).toBe(
+      'doc(bullet_list(list_item(paragraph("item"))), paragraph("本文テキスト"))'
+    );
+  });
+
+  it('does not join backward when pressing Delete at the start of a list item', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <I18nProvider>
+        <WysiwygEditor
+          value={'- item1\n- item2'}
+          onChange={onChange}
+          onEditMermaid={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const pm = await waitFor(() => {
+      const el = container.querySelector('.ProseMirror') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    const items = pm.querySelectorAll('li');
+    expect(items.length).toBe(2);
+    const secondTextNode = items[1].querySelector('p')?.firstChild;
+    expect(secondTextNode).not.toBeNull();
+    const range = document.createRange();
+    range.setStart(secondTextNode!, 0);
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+
+    fireEvent.keyDown(pm, { key: 'Delete', bubbles: true, cancelable: true });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(pm.querySelectorAll('li').length).toBe(2);
   });
 });

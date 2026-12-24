@@ -19,7 +19,13 @@ import {
   serializerCtx,
 } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
-import { commonmark, linkSchema } from '@milkdown/kit/preset/commonmark';
+import {
+  commonmark,
+  headingKeymap,
+  linkSchema,
+  listItemKeymap,
+  strongSchema,
+} from '@milkdown/kit/preset/commonmark';
 import {
   gfm,
   remarkGFMPlugin,
@@ -40,6 +46,7 @@ import {
   remarkTableCellBr,
   tableCellBreakRemarkHandler,
 } from '../utils/remarkTableCellBr';
+import { remarkCjkFriendlyEmphasis } from '../utils/remarkCjkFriendlyEmphasis';
 import { extendedMarkdownTextRemarkHandler } from '../utils/remarkExtendedMarkdown';
 import {
   createDetailsContainerViewPlugin,
@@ -113,6 +120,7 @@ import {
   createSlashKeymapPlugin,
   createTabAndListInteractionPlugin,
   createTableInteractionPlugin,
+  createWebPasteNormalizationPlugin,
   syncSlashMenuState,
 } from './wysiwyg/plugins';
 import {
@@ -145,6 +153,8 @@ import type {
 export {
   createExitEmptyContainerOnBackspacePlugin,
   createTabAndListInteractionPlugin,
+  createWebPasteNormalizationPlugin,
+  normalizePastedWebHardbreaks,
 } from './wysiwyg/plugins';
 export type { WysiwygEditorHandle, WysiwygEditorProps } from './wysiwyg/types';
 
@@ -916,6 +926,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
       mountEl.addEventListener('mouseleave', handleMountMouseLeave);
 
       const exitEmptyContainerPlugin = createExitEmptyContainerOnBackspacePlugin();
+      const webPasteNormalizationPlugin = createWebPasteNormalizationPlugin();
       const searchHighlightPlugin = createWysiwygSearchPlugin(
         () => onSearchSummaryChangeRef.current
       );
@@ -950,6 +961,54 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
           ctx.set(rootCtx, mountEl);
           ctx.set(defaultValueCtx, initMarkdown);
           ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
+          ctx.update(strongSchema.key, (prev) => (innerCtx) => {
+            const base = prev(innerCtx);
+            return {
+              ...base,
+              parseDOM: [
+                {
+                  tag: 'b',
+                  getAttrs: (dom) => {
+                    if (!(dom instanceof HTMLElement)) {
+                      return false;
+                    }
+                    const fw = dom.style.fontWeight.trim().toLowerCase();
+                    return fw !== 'normal' && !/^[1-5]\d{2}$/.test(fw) && null;
+                  },
+                },
+                { tag: 'strong' },
+                {
+                  style: 'font-weight=400',
+                  clearMark: (m) => m.type.name === 'strong',
+                },
+                {
+                  style: 'font-weight=500',
+                  clearMark: (m) => m.type.name === 'strong',
+                },
+                {
+                  style: 'font-weight',
+                  getAttrs: (value) =>
+                    typeof value === 'string' &&
+                    /^(bold(er)?|[6-9]\d{2,})$/.test(value.trim().toLowerCase()) &&
+                    null,
+                },
+              ],
+            };
+          });
+          ctx.update(listItemKeymap.key, (prev) => ({
+            ...prev,
+            LiftFirstListItem: {
+              ...prev.LiftFirstListItem,
+              shortcuts: ['Backspace'],
+            },
+          }));
+          ctx.update(headingKeymap.key, (prev) => ({
+            ...prev,
+            DowngradeHeading: {
+              ...prev.DowngradeHeading,
+              shortcuts: ['Backspace'],
+            },
+          }));
           ctx.update(tableCellSchema.key, (prev) => (innerCtx) => {
             const base = prev(innerCtx);
             return {
@@ -1039,6 +1098,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         })
         .use(commonmark)
         .use(GFM_WITHOUT_SINGLE_TILDE)
+        .use($remark('cjkFriendlyEmphasis', () => remarkCjkFriendlyEmphasis))
         .use(highlightSchema)
         .use(superscriptSchema)
         .use(subscriptSchema)
@@ -1064,6 +1124,7 @@ const WysiwygEditor = forwardRef<WysiwygEditorHandle, WysiwygEditorProps>(
         .use(tableInteractionPlugin)
         .use(tabAndListInteractionPlugin)
         .use(linkInteractionPlugin)
+        .use(webPasteNormalizationPlugin)
         .use(exitEmptyContainerPlugin)
         .use(searchHighlightPlugin)
         .use(mermaidBlockViewPlugin)

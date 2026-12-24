@@ -20,6 +20,7 @@ import { Check, Copy, Link2, Pencil, Unlink2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { renderMermaidSvg } from '../utils/mermaidRender';
 import { remarkTableCellBr } from '../utils/remarkTableCellBr';
+import { remarkCjkFriendlyEmphasis } from '../utils/remarkCjkFriendlyEmphasis';
 import {
   rehypeSourceLine,
   remarkExtendedInline,
@@ -33,6 +34,7 @@ type RehypePlugins = ComponentProps<typeof ReactMarkdown>['rehypePlugins'];
 
 const REMARK_PLUGINS: RemarkPlugins = [
   [remarkGfm, { singleTilde: false }],
+  remarkCjkFriendlyEmphasis,
   remarkMath,
   remarkTableCellBr,
   remarkGithubAlerts,

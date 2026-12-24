@@ -5,12 +5,19 @@ import { BlockProvider } from '@milkdown/kit/plugin/block';
 import {
   blockquoteSchema,
   codeBlockSchema,
+  headingSchema,
   linkSchema,
   listItemSchema,
   paragraphSchema,
 } from '@milkdown/kit/preset/commonmark';
 import { lift } from '@milkdown/kit/prose/commands';
-import { Fragment, type Node as ProseNode, type NodeType } from '@milkdown/kit/prose/model';
+import {
+  Fragment,
+  type Node as ProseNode,
+  type NodeType,
+  type Schema,
+  Slice,
+} from '@milkdown/kit/prose/model';
 import { liftListItem, sinkListItem } from '@milkdown/kit/prose/schema-list';
 import {
   type Command,
@@ -76,13 +83,30 @@ export function createExitEmptyContainerOnBackspacePlugin() {
         }
 
         const { $from } = selection;
-        if ($from.depth < 2) {
-          return false;
-        }
         if ($from.parent.type !== paragraphSchema.type(ctx)) {
           return false;
         }
-        if ($from.parent.content.size !== 0 || $from.parentOffset !== 0) {
+        if ($from.parentOffset !== 0) {
+          return false;
+        }
+
+        // 空の見出し直後の段落先頭で Backspace を押したとき、段落を見出しへ取り込まず空見出しだけを削除する
+        if ($from.depth >= 1 && $from.index(-1) > 0) {
+          const prevSibling = $from.node(-1).child($from.index(-1) - 1);
+          if (
+            prevSibling.type === headingSchema.type(ctx) &&
+            prevSibling.content.size === 0
+          ) {
+            if (dispatch) {
+              const prevEnd = $from.before();
+              const prevStart = prevEnd - prevSibling.nodeSize;
+              dispatch(state.tr.delete(prevStart, prevEnd).scrollIntoView());
+            }
+            return true;
+          }
+        }
+
+        if ($from.depth < 2 || $from.parent.content.size !== 0) {
           return false;
         }
 
@@ -806,6 +830,252 @@ export function createTabAndListInteractionPlugin(deps: TabAndListInteractionDep
           }
 
           return false;
+        },
+      },
+    });
+  });
+}
+
+const PRESERVED_PASTE_CONTAINERS = new Set([
+  'table',
+  'table_row',
+  'table_cell',
+  'table_header',
+  'code_block',
+]);
+
+function fragmentContainsHardbreak(
+  fragment: Fragment,
+  hardbreakType: NodeType
+): boolean {
+  let found = false;
+  fragment.descendants((node) => {
+    if (found) {
+      return false;
+    }
+    if (node.type === hardbreakType) {
+      found = true;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+function isEffectivelyEmptyInlineRun(nodes: ProseNode[]): boolean {
+  if (nodes.length === 0) {
+    return true;
+  }
+  return nodes.every((node) => node.isText && (node.text ?? '').trim() === '');
+}
+
+function splitInlineOnHardbreaks(
+  content: Fragment,
+  hardbreakType: NodeType
+): ProseNode[][] {
+  const runs: ProseNode[][] = [];
+  let current: ProseNode[] = [];
+
+  for (let i = 0; i < content.childCount; i += 1) {
+    const child = content.child(i);
+    if (child.type === hardbreakType) {
+      if (!isEffectivelyEmptyInlineRun(current)) {
+        runs.push(current);
+      }
+      current = [];
+      continue;
+    }
+    current.push(child);
+  }
+  if (!isEffectivelyEmptyInlineRun(current)) {
+    runs.push(current);
+  }
+  return runs;
+}
+
+function computeMaxOpenDepth(
+  fragment: Fragment,
+  side: 'start' | 'end'
+): number {
+  let depth = 0;
+  let node = side === 'start' ? fragment.firstChild : fragment.lastChild;
+  while (node && !node.isLeaf && !node.isText) {
+    depth += 1;
+    node = side === 'start' ? node.firstChild : node.lastChild;
+  }
+  return depth;
+}
+
+function normalizeHeadingHardbreaks(
+  node: ProseNode,
+  hardbreakType: NodeType,
+  schema: Schema
+): ProseNode {
+  const nextInline: ProseNode[] = [];
+  const count = node.content.childCount;
+  for (let i = 0; i < count; i += 1) {
+    const child = node.content.child(i);
+    if (child.type !== hardbreakType) {
+      nextInline.push(child);
+      continue;
+    }
+    const prevNode = nextInline.at(-1);
+    let nextNode: ProseNode | undefined;
+    for (let j = i + 1; j < count; j += 1) {
+      const candidate = node.content.child(j);
+      if (candidate.type !== hardbreakType) {
+        nextNode = candidate;
+        break;
+      }
+    }
+    if (!prevNode || !nextNode) {
+      continue;
+    }
+    const prevEndsWithSpace =
+      prevNode.isText && /\s$/.test(prevNode.text ?? '');
+    const nextStartsWithSpace =
+      nextNode.isText && /^\s/.test(nextNode.text ?? '');
+    if (!prevEndsWithSpace && !nextStartsWithSpace) {
+      nextInline.push(schema.text(' '));
+    }
+  }
+  const nextContent = Fragment.from(nextInline);
+  return node.type.validContent(nextContent) ? node.copy(nextContent) : node;
+}
+
+/**
+ * Web から貼り付けられた HTML 由来の hardbreak (`<br>`) を段落区切りへ変換し、
+ * Markdown 変換時の末尾バックスラッシュ (`\`) の大量挿入を防ぐ。
+ */
+export function normalizePastedWebHardbreaks(
+  slice: Slice,
+  schema: Schema
+): Slice {
+  const hardbreakType = schema.nodes.hardbreak;
+  const paragraphType = schema.nodes.paragraph;
+  if (!hardbreakType || !paragraphType) {
+    return slice;
+  }
+  if (!fragmentContainsHardbreak(slice.content, hardbreakType)) {
+    return slice;
+  }
+
+  if (slice.content.childCount > 0 && slice.content.firstChild?.isInline) {
+    let hasDirectHardbreak = false;
+    for (let i = 0; i < slice.content.childCount; i += 1) {
+      if (slice.content.child(i).type === hardbreakType) {
+        hasDirectHardbreak = true;
+        break;
+      }
+    }
+    if (!hasDirectHardbreak) {
+      return slice;
+    }
+    const runs = splitInlineOnHardbreaks(slice.content, hardbreakType);
+    if (runs.length === 0) {
+      return Slice.empty;
+    }
+    if (runs.length === 1) {
+      return new Slice(Fragment.from(runs[0]), 0, 0);
+    }
+    const paragraphs = runs.map((run) =>
+      paragraphType.create(null, Fragment.from(run))
+    );
+    return new Slice(Fragment.from(paragraphs), 1, 1);
+  }
+
+  const transformBlockFragment = (
+    fragment: Fragment,
+    allowDropEmptySpacer: boolean
+  ): Fragment => {
+    const out: ProseNode[] = [];
+    for (let i = 0; i < fragment.childCount; i += 1) {
+      const node = fragment.child(i);
+      if (PRESERVED_PASTE_CONTAINERS.has(node.type.name)) {
+        out.push(node);
+        continue;
+      }
+      if (!fragmentContainsHardbreak(node.content, hardbreakType)) {
+        out.push(node);
+        continue;
+      }
+      if (node.type === paragraphType) {
+        const runs = splitInlineOnHardbreaks(node.content, hardbreakType);
+        if (runs.length === 0) {
+          if (!(allowDropEmptySpacer && fragment.childCount > 1)) {
+            out.push(paragraphType.create(node.attrs));
+          }
+        } else {
+          for (const run of runs) {
+            out.push(paragraphType.create(node.attrs, Fragment.from(run)));
+          }
+        }
+        continue;
+      }
+      if (node.type.name === 'heading') {
+        out.push(normalizeHeadingHardbreaks(node, hardbreakType, schema));
+        continue;
+      }
+      if (!node.isTextblock && node.childCount > 0) {
+        let nextContent = transformBlockFragment(node.content, true);
+        if (
+          nextContent.childCount === 0 &&
+          (node.type.name === 'list_item' || node.type.name === 'blockquote')
+        ) {
+          nextContent = Fragment.from(paragraphType.create());
+        }
+        out.push(
+          node.type.validContent(nextContent) ? node.copy(nextContent) : node
+        );
+        continue;
+      }
+      out.push(node);
+    }
+    if (out.length === 0 && fragment.childCount > 0) {
+      out.push(paragraphType.create());
+    }
+    return Fragment.from(out);
+  };
+
+  const nextContent = transformBlockFragment(slice.content, true);
+  const openStart = Math.min(
+    slice.openStart,
+    computeMaxOpenDepth(nextContent, 'start')
+  );
+  const openEnd = Math.min(
+    slice.openEnd,
+    computeMaxOpenDepth(nextContent, 'end')
+  );
+  return new Slice(nextContent, openStart, openEnd);
+}
+
+/**
+ * 外部 HTML の貼り付け時に `<br>` による強制改行を段落区切りへ正規化するプラグイン。
+ * 表セル内・コードブロック内・ProseMirror 内部コピーの貼り付けはそのまま維持する。
+ */
+export function createWebPasteNormalizationPlugin() {
+  return $prose(() => {
+    let isInternalPmPaste = false;
+    return new Plugin({
+      key: new PluginKey('WYSIWYG_WEB_PASTE_NORMALIZATION'),
+      props: {
+        transformPastedHTML(html) {
+          isInternalPmPaste = html.includes('data-pm-slice');
+          return html;
+        },
+        transformPasted(slice, view, isPlainText) {
+          const fromInternalPm = isInternalPmPaste;
+          isInternalPmPaste = false;
+          if (isPlainText || fromInternalPm) {
+            return slice;
+          }
+          if (
+            isInTable(view.state) ||
+            view.state.selection.$from.parent.type.spec.code
+          ) {
+            return slice;
+          }
+          return normalizePastedWebHardbreaks(slice, view.state.schema);
         },
       },
     });
